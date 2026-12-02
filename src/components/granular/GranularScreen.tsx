@@ -363,19 +363,26 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
       const marked=row.marked===1, picked=!!selected[row.id];
       const action=selecting?(picked?"Deseleccionar":"Seleccionar"):(marked?"Desmarcar":"Marcar");
       const disabled=busy||loading||!enabled||!!row.retired;
-      const optionTrigger = !selecting && ((!scope && enabled) || !!member) && <Button label="Opciones" icon="ellipsis-horizontal" iconOnly
+      const canManage = !scope && enabled;
+      const detailOverview = member?.overview?.trim();
+      const detailImage = posterUrl(member?.image);
+      const canReveal = !!(detailOverview || detailImage);
+      const optionTrigger = !selecting && (canManage || canReveal) && <Button label="Opciones" icon="ellipsis-horizontal" iconOnly
         accessibilityLabel={`Opciones de ${heading}`} expanded={menu===row.id}
         onPress={()=>{setMenu(menu===row.id?null:row.id);setRevealed(null);}}/>;
       const options = menu===row.id && <>
-          {!scope&&enabled&&<><Button label="Editar" onPress={()=>{setMenu(null);startEditor("unit",row);}}/>
+          {canManage&&<><Button label="Editar" onPress={()=>{setMenu(null);startEditor("unit",row);}}/>
             <Button label={row.retired?"Reactivar":"Retirar"} disabled={busy} onPress={()=>run(async()=>{
               if(screen)await retireGranularUnit(item.id,row.id,!row.retired,screen.revision,database);
               setMenu(null);
             })}/></>}
-          {member&&(member.overview||member.image)&&<Button label={open?"Ocultar detalles":"Mostrar sinopsis e imagen"}
+          {canReveal&&<Button label={open?"Ocultar detalles":"Mostrar sinopsis e imagen"}
             expanded={open} onPress={()=>setRevealed(open?null:row.id)}/>}</>;
-      const details = open && member && <><Label>{member.overview}</Label>{posterUrl(member.image)&&<Image accessibilityLabel={`Imagen de ${heading}`}
-        source={{uri:posterUrl(member.image)!}} resizeMode="contain" style={{width:"100%",height:140}}/>}</>;
+      const details = open && canReveal && <>
+        {detailOverview && <Label>{detailOverview}</Label>}
+        {detailImage && <Image accessibilityLabel={`Imagen de ${heading}`}
+          source={{uri:detailImage}} resizeMode="contain" style={{width:"100%",height:140}}/>}
+      </>;
       if(grid)return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
         <Pressable accessibilityRole={selecting?"checkbox":"button"} accessibilityLabel={`${action} ${heading}`}
           accessibilityHint={`${marked?"Marcado":"Sin marcar"} · ${available}`}

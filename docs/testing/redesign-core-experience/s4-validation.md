@@ -14,6 +14,15 @@ Boundary S3 publicado `40566bb084c7a6a2342f608134446d9bd12b1128`, rama `feat/red
 
 El usuario comunicó una revisión externa técnica y visual favorable del parche de 18 archivos y las 48 capturas. La aceptación manual de S4 queda pendiente de confirmación. El estado es 14/19 y la tarea 4.4 sigue abierta. Las comprobaciones físicas de la lista manual están pendientes de registro.
 
+### Correcciones sobre el checkpoint publicado
+
+- R01 comparte las condiciones de disponibilidad entre el disparador y las acciones. Una unidad remota sin sinopsis ni imagen carece de menú en lista y cuadrícula. La gestión manual y la apertura explícita de detalles siguen disponibles cuando corresponden.
+- R02 abre el mismo editor de puntuación en una pulsación. Para un título sin valorar, 7.0 se usa como propuesta del borrador. Los ajustes y la opción de quitar la puntuación afectan al borrador hasta Guardar. Cancelar recupera la sección y el foco de origen. Guardar usa la cola y las validaciones existentes.
+- La revisión anterior corresponde al checkpoint publicado `b0fcb7a3deefa73544873e14ad9574d407f9b156`. El usuario comunicó la aprobación externa definitiva de R01 y R02, del parche de siete archivos y de la evidencia visual actualizada. La aceptación manual de S4 y los resultados por dispositivo o escenario siguen pendientes de confirmación. El refinamiento futuro de selección múltiple sigue registrado en el diseño de OpenSpec.
+- La regresión granular usa un episodio remoto sintético sin sinopsis ni imagen junto a otro con detalles. Las capturas `s4-r01-sin-opciones-lista.png` y `s4-r01-sin-opciones-cuadricula.png` muestran ambos casos.
+- El recorrido de puntuación comprueba la apertura directa, la separación del valor confirmado y el borrador, la cancelación con y sin valor anterior y el guardado explícito. El contrato de la cola verifica que solo Guardar invoca la escritura. Capturas `s4-editor-calificar-390.png` y `s4-r02-editar-puntuacion-390.png`.
+- TypeScript, build Web offline y las regresiones focalizadas de puntuación, sensibilidad, progreso manual, granular y Backup v11 pasaron. La evidencia de estas correcciones corresponde a Chrome con Expo Router real y fixtures TEST. La comprobación física sigue pendiente.
+
 ## Pruebas ejecutadas
 
 - TypeScript, exportación Web offline, OpenSpec estricto y whitespace.

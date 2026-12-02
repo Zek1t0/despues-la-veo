@@ -89,7 +89,7 @@ Cambios respecto de V2: cursor con esquemas y validación reales, membresías me
 
 Separar origen y alcance, cobertura, presentación, filtros, selección y gestión. Mostrar el contador y operaciones masivas en una barra contextual sobre el inset inferior. Conservar el flujo vigente de marcado individual y sus confirmaciones.
 
-Aplicar un margen compartido a acciones de encabezados de ficha. Agrupar Información por datos generales, títulos e idiomas y metadata y procedencia, sin fusionar orígenes ni repetir la sinopsis ya presentada. En la ficha local, mostrar Calificar o la puntuación personal vigente y abrir el mismo editor.
+Aplicar un margen compartido a acciones de encabezados de ficha. Agrupar Información por datos generales, títulos e idiomas y metadata y procedencia, sin fusionar orígenes ni repetir la sinopsis ya presentada. En la ficha local, mostrar Calificar o la puntuación personal vigente y abrir el mismo editor en una pulsación. Los ajustes afectan el borrador, Guardar confirma y Cancelar conserva la puntuación anterior y devuelve el foco.
 
 En `GranularPreview`, `GranularScreen`, `GranularCoveragePanel` y la ruta units, mantener consultas paginadas, UUID, revisión, validación y contratos de storage. Conservar lista virtualizada y cuadrícula virtualizada cuando sea compatible. Priorizar cuadrícula para episodios numerados y lista para capítulos, especiales y fuente ampliada que impida una celda accesible. Respetar la preferencia explícita compatible durante el recorrido sin introducir almacenamiento portable. No materializar huecos. La lista revela sinopsis e imagen a pedido.
 

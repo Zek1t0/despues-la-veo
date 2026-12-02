@@ -71,7 +71,7 @@ export default function GranularReview({ onExit }: { onExit?: () => void }) {
     const season=path.endsWith("/0")?0:1;
     return {id:10+season,season_number:season,episodes:Array.from({length:season?12:1},(_,i)=>({
       id:100+season*20+i,name:`TEST Unidad ${i+1}`,season_number:season,episode_number:i+1,
-      air_date:i===11?"2099-01-01":"2020-01-01",overview:"TEST Sinopsis oculta",runtime:21
+      air_date:i===11?"2099-01-01":"2020-01-01",overview:i===1?null:"TEST Sinopsis oculta",runtime:21
     }))};
   }};
   if(show)return <View style={{flex:1}}>

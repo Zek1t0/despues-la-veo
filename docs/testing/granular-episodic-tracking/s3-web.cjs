@@ -97,7 +97,18 @@ function start(file,args,env){
    assert.equal(await evaluate("document.querySelectorAll('[role=progressbar]').length"),1);
    await screenshot('s3-ficha-tmdb-claro');
    await click('Ver episodios');
-   await has('0 de 11 estrenados');await click('Marcar T1 · E01');await click('Confirmar lote');
+   await has('0 de 11 estrenados');
+   if(process.env.REDESIGN_S4_CHECK==='1'){
+    for(const view of ['Lista','Cuadrícula']){
+     await click(view);
+     await has('T1 · E02');
+     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Opciones de T1 · E02\"]')"),false);
+     await click('Opciones de T1 · E01');await has('Mostrar sinopsis e imagen');
+     await click('Opciones de T1 · E01');
+     await screenshot('s4-r01-sin-opciones-'+(view==='Lista'?'lista':'cuadricula'));
+    }
+   }
+   await click('Marcar T1 · E01');await click('Confirmar lote');
    await has('1 de 11 estrenados');await screenshot('s3-cobertura-test');
    await evaluate(`(()=>{const Original=Date;const shifted=Original.now()+7*24*60*60*1000;window.__restoreS3Clock=()=>{window.Date=Original;};
      window.Date=class extends Original{constructor(...args){super(...(args.length?args:[shifted]));}static now(){return shifted;}};

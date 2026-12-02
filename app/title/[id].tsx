@@ -237,7 +237,13 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const ratingTarget = useRef<View>(null);
   const ratingTrigger = useRef<View>(null);
   const ratingOrigin = useRef<DetailSection>("summary");
+  const [ratingDraft, setRatingDraft] = useState<{ value: PersonalRating } | null>(null);
+  const ratingSaveLock = useRef(false);
   const [quickTarget, setQuickTarget] = useState<{ kind: "status" | "rating" } | null>(null);
+  useEffect(() => {
+    setRatingDraft(null);
+    setQuickTarget(null);
+  }, [id]);
   useEffect(() => {
     if (section !== "personal" || !quickTarget) return;
     const frame = requestAnimationFrame(() => {
@@ -261,7 +267,10 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
     return () => cancelAnimationFrame(frame);
   }, [quickTarget, section]);
   const openPersonalControl = (kind: "status" | "rating") => {
-    if (kind === "rating" && quickTarget?.kind !== "rating") ratingOrigin.current = section;
+    if (kind === "rating" && !ratingDraft) {
+      ratingOrigin.current = section;
+      setRatingDraft({ value: item?.personalRating ?? INITIAL_PERSONAL_RATING });
+    }
     setSection("personal");
     setQuickTarget({ kind });
   };
@@ -433,7 +442,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   }, []);
 
   const requestPersonalRating = useCallback((next: PersonalRating) => {
-    if (!item) return;
+    if (!item) return Promise.resolve(false);
     const savedTitleId = item.id;
     const intent = ratingIntentQueues.current.get(savedTitleId) ??
       new PersonalRatingIntentQueue({
@@ -441,13 +450,13 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         updatedAt: item.updatedAt,
       });
     ratingIntentQueues.current.set(savedTitleId, intent);
-    if (next === intent.getLatest()) return;
+    if (next === intent.getLatest()) return Promise.resolve(true);
 
     const isVisible = () =>
       visibleTitleId.current === savedTitleId && !deletedTitleIds.current.has(savedTitleId);
     setRatingError(null);
     setRatingPending(true);
-    void intent.request(next, (value) => setPersonalRating(savedTitleId, value), {
+    return intent.request(next, (value) => setPersonalRating(savedTitleId, value), {
       onOptimistic: (value) => {
         if (!isVisible()) return;
         setItem((current) => current?.id === savedTitleId
@@ -473,18 +482,42 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
       },
     }).then(() => {
       if (isVisible()) setRatingPending(intent.isPending());
+      return isVisible() && intent.getConfirmed().value === next;
     });
   }, [item]);
 
-  const adjustPersonalRating = useCallback((delta: number) => {
-    if (!item) return;
-    const ratingQueue = ratingIntentQueues.current.get(item.id);
-    const currentValue = ratingQueue?.getLatest() ?? item.personalRating;
-    if (currentValue === null) return;
-    const next = currentValue + delta;
-    if (next < PERSONAL_RATING_MIN || next > PERSONAL_RATING_MAX) return;
-    requestPersonalRating(next);
-  }, [item, requestPersonalRating]);
+  const adjustPersonalRating = (delta: number) => {
+    setRatingDraft(draft => {
+      if (!draft) return draft;
+      const next = (draft.value ?? INITIAL_PERSONAL_RATING) + delta;
+      return next >= PERSONAL_RATING_MIN && next <= PERSONAL_RATING_MAX ? { value: next } : draft;
+    });
+  };
+
+  function closeRatingEditor() {
+    setRatingDraft(null);
+    setQuickTarget(null);
+    setSection(ratingOrigin.current);
+    requestAnimationFrame(() => {
+      const trigger = ratingTrigger.current;
+      if (!trigger) return;
+      trigger.focus();
+      if (Platform.OS !== "web") {
+        const handle = findNodeHandle(trigger);
+        if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+      }
+    });
+  }
+
+  async function saveRatingDraft() {
+    if (!ratingDraft || ratingSaveLock.current) return;
+    ratingSaveLock.current = true;
+    try {
+      if (await requestPersonalRating(ratingDraft.value)) closeRatingEditor();
+    } finally {
+      ratingSaveLock.current = false;
+    }
+  }
 
   const togglePin = useCallback(() => {
     if (!item || !effectivePinContext || !pinReady) return;
@@ -896,29 +929,14 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
             <PublicRating value={savedMediaPresentation(item).rating} />
           </View>
 
-          {item.personalRating === null ? (
-            <Pressable
-              accessibilityLabel="Comenzar mi puntuación en 7.0 de 10"
-              accessibilityRole="button"
-              focusable
-              onPress={() => requestPersonalRating(INITIAL_PERSONAL_RATING)}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: theme.global.accent,
-                borderColor: theme.global.accent,
-                borderRadius: 12,
-                borderWidth: 1,
-                justifyContent: "center",
-                minHeight: 44,
-                opacity: pressed ? 0.78 : 1,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-              })}
-            >
-              <Text style={{ color: theme.global.onAccent, fontWeight: "900" }}>Calificar con 7.0</Text>
-            </Pressable>
+          {!ratingDraft ? (
+            <OrganizationButton label={item.personalRating == null ? "Calificar" : "Editar puntuación"}
+              accessibilityLabel="Editar mi puntuación" onPress={() => openPersonalControl("rating")} />
           ) : (
             <>
+              <Text accessibilityLiveRegion="polite" style={{ color: theme.global.textPrimary }}>
+                Borrador: {ratingDraft.value == null ? "Sin calificar" : formatPersonalRating(ratingDraft.value)}
+              </Text>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 {([
                   { delta: -10, text: "−1.0", label: "Disminuir mi puntuación en 1.0" },
@@ -926,8 +944,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
                   { delta: 1, text: "+0.1", label: "Aumentar mi puntuación en 0.1" },
                   { delta: 10, text: "+1.0", label: "Aumentar mi puntuación en 1.0" },
                 ] as const).map((control) => {
-                  const next = item.personalRating! + control.delta;
-                  const disabled = next < PERSONAL_RATING_MIN || next > PERSONAL_RATING_MAX;
+                  const next = (ratingDraft.value ?? INITIAL_PERSONAL_RATING) + control.delta;
+                  const disabled = ratingPending || next < PERSONAL_RATING_MIN || next > PERSONAL_RATING_MAX;
                   return (
                     <Pressable
                       key={control.delta}
@@ -961,7 +979,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
                 accessibilityLabel="Quitar mi puntuación"
                 accessibilityRole="button"
                 focusable
-                onPress={() => requestPersonalRating(null)}
+                disabled={ratingPending || ratingDraft.value == null}
+                onPress={() => setRatingDraft({ value: null })}
                 style={({ pressed }) => ({
                   alignItems: "center",
                   borderColor: theme.global.borderStrong,
@@ -976,6 +995,10 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
               >
                 <Text style={{ color: theme.global.textPrimary, fontWeight: "800" }}>Quitar puntuación</Text>
               </Pressable>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+                <OrganizationButton label="Guardar puntuación" variant="primary" disabled={ratingPending} onPress={() => void saveRatingDraft()} />
+                <OrganizationButton label="Cancelar puntuación" variant="quiet" disabled={ratingPending} onPress={closeRatingEditor} />
+              </View>
             </>
           )}
           {ratingPending ? (
@@ -989,19 +1012,6 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
               {ratingError}
             </Text>
           ) : null}
-          {quickTarget?.kind === "rating" && <OrganizationButton label="Cerrar editor de puntuación" variant="quiet" onPress={() => {
-            setQuickTarget(null);
-            setSection(ratingOrigin.current);
-            requestAnimationFrame(() => {
-              const trigger = ratingTrigger.current;
-              if (!trigger) return;
-              trigger.focus();
-              if (Platform.OS !== "web") {
-                const handle = findNodeHandle(trigger);
-                if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
-              }
-            });
-          }} />}
         </Card>
 
         {!bindings && <OrganizationButton label="Añadir a colecciones" onPress={openCollections} />}
