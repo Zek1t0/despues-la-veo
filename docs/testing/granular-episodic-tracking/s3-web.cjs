@@ -55,6 +55,12 @@ function start(file,args,env){
   await wait(()=>evaluate(`(()=>{const target=[...document.querySelectorAll('[role=button],[role=checkbox],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label);
  };
  const fill=(label,value)=>evaluate(`(()=>{const input=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)});if(!input)throw Error('Sin input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ const chooseSeason=async label=>{
+  const surface=await wait(()=>evaluate(`[...document.querySelectorAll('[aria-label]')].find(e=>e.getClientRects().length&&
+    [${JSON.stringify(label)},'Elegir temporada'].includes(e.getAttribute('aria-label')))?.getAttribute('aria-label')`),'control de temporada '+label);
+  if(surface==='Elegir temporada')await click(surface);
+  await click(label);
+ };
  const size=(width,height)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  const screenshot=async name=>fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  const navigate=async query=>{await cdp('Page.navigate',{url:'http://localhost:'+port+'/dev/granular-review?'+query});await has('Abrir lista TEST');};
@@ -68,7 +74,7 @@ function start(file,args,env){
    await click('Abrir fixture '+title);
    await click('Guardar en biblioteca de prueba');
    await click('Abrir detalle local guardado');
-   await has('Notas');
+   await click('Mi registro');await has('Notas');
    assert.ok((await body()).includes(title));
    await click('Fixtures');
   }
@@ -80,7 +86,7 @@ function start(file,args,env){
  for(const contract of ['accredited','partial']){
   await navigate('size=12&contract='+contract);
   await click('Tema claro TEST');await has('Tema TEST: claro');
-  await click('Guía TMDB');await click('Consultar temporadas');await click('T1');
+  await click('Guía TMDB');await click('Consultar temporadas');await chooseSeason('T1');
   await click('Actualizar temporada');
   if(contract==='partial'){
    await has('Guía parcial');
@@ -130,7 +136,7 @@ function start(file,args,env){
  await click('Tema oscuro TEST');await has('Tema TEST: oscuro');
  await has('Última posición manual');
  await screenshot('s3-ficha');
- await click('Abrir lista TEST');await has('Ep. 5');await screenshot('s3-lista');
+ await click('Abrir lista TEST');await has('Ep. 5');await click('Lista');await screenshot('s3-lista');
  await click('Opciones de Ep. 1');await has('Retirar');await click('Opciones de Ep. 1');
  await click('Cuadrícula');await has('Ep. 5');await screenshot('s3-cuadricula');
  assert.equal(await evaluate("[...document.querySelectorAll('[data-testid=granular-unit-row]')].some(e=>e.innerText.startsWith('Ep. 2'))"),false);
@@ -141,19 +147,43 @@ function start(file,args,env){
  await has('1 seleccionada');
  await click('Seleccionar Ep. 5');
  await screenshot('s3-modo-seleccion');
+ if(process.env.REDESIGN_S4_CHECK==='1'){
+  for(const width of [320,390]){
+   await size(width,850);
+   await screenshot('s4-seleccion-'+width);
+   await evaluate(`(() => {
+    const nodes=[...document.querySelectorAll('body *')].filter(node=>[...node.childNodes].some(child=>
+      child.nodeType===3&&child.textContent.trim()&&!/[\uE000-\uF8FF]/.test(child.textContent)));
+    window.restoreS4=nodes.map(node=>[node,node.getAttribute('style'),getComputedStyle(node).fontSize,getComputedStyle(node).lineHeight]);
+    for(const [node,,font,line] of window.restoreS4){
+      node.style.fontSize=parseFloat(font)*2+'px';
+      if(Number.isFinite(parseFloat(line))) node.style.lineHeight=parseFloat(line)*2+'px';
+    }
+   })()`);
+   assert.ok(await evaluate('document.documentElement.scrollWidth<=document.documentElement.clientWidth+1'));
+   await screenshot('s4-seleccion-'+width+'-texto-200');
+   await evaluate("window.restoreS4.forEach(([node,style])=>style===null?node.removeAttribute('style'):node.setAttribute('style',style));delete window.restoreS4;");
+  }
+  await size(1100,950);
+ }
  await click('Marcar selección');
  await has('2 unidades');
  await screenshot('s3-seleccion');
  await click('Confirmar lote');await has('2 unidades confirmadas.');
  await click('Salir de selección');
  await click('Marcadas');await wait(async()=>await evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length" )===2,'filtro de marcas');await click('Todas');
+ if(process.env.REDESIGN_S4_CHECK==='1'){
+  await click('Seleccionar varias');await click('Seleccionar Ep. 1');await click('Limpiar selección');await has('0 seleccionadas');
+  await click('Seleccionar Ep. 1');await click('Desmarcar selección');await click('Confirmar lote');await has('1 unidad confirmada.');
+  await click('Salir de selección');
+ }
  await click('Crear rango');await fill('Desde','1');await fill('Hasta','5');await click('Vista previa');await has('5 solicitadas');
  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await size(320,850);await sleep(300);await evaluate(`document.querySelector('[aria-label="Confirmar y omitir coincidencias"]')?.scrollIntoView({block:'center'})`);await screenshot('s3-rango-320');
  await size(1100,950);
  await click('Cancelar edición');
  await click('Guía TMDB');await click('Consultar temporadas');await has('Especiales');
- await click('T1');await click('Actualizar temporada');await has('estrenados');
+ await chooseSeason('T1');await click('Actualizar temporada');await has('estrenados');
  assert.ok(!(await body()).includes('TEST Sinopsis oculta'));
  await click('Anunciadas');await has('T1 · E12');
  await click('Marcar T1 · E12');await has('Confirmar anunciado: T1 · E12');

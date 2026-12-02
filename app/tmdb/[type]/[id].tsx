@@ -133,7 +133,7 @@ export function TmdbDetail({ type, id, recommendationId, snapshot = reviewCreden
   fixture?: { data: TmdbDetails; savedId: string | null };
 }) {
   const { theme } = useAppTheme();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const [section, setSection] = useState<DetailSection>("summary");
   const { languages } = useMediaLanguages(!fixture);
   const router = useRouter();
@@ -417,7 +417,7 @@ export function TmdbDetail({ type, id, recommendationId, snapshot = reviewCreden
         }}
       />}
 
-      <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ alignSelf: "center", width: "100%", maxWidth: 800, padding: space.lg, gap: space.md, paddingBottom: space.xl + bottom }}>
+      <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ alignSelf: "center", width: "100%", maxWidth: 800, padding: space.lg, paddingLeft: space.lg + left, paddingRight: space.lg + right, gap: space.md, paddingBottom: space.xl + bottom }}>
         {visibleLoading ? (
           <View style={{ gap: 10, alignItems: "center", paddingTop: 30 }}>
             <ActivityIndicator color={theme.global.accent} />
@@ -532,7 +532,7 @@ export function TmdbDetail({ type, id, recommendationId, snapshot = reviewCreden
 
             <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
-            <EditorialDetails rows={complementaryEditorialRows} />
+            <EditorialDetails rows={complementaryEditorialRows} summary={data.overview} />
 
             <Card>
               <Text style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 16 }}>

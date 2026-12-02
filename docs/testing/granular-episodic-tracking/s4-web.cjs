@@ -47,6 +47,12 @@ function start(file,args,env){
   await wait(()=>evaluate(`(()=>{const target=[...document.querySelectorAll('[role=button],[role=checkbox],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label);
  };
  const fill=(label,value)=>evaluate(`(()=>{const input=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)});if(!input)throw Error('Sin input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+ const chooseSeason=async label=>{
+  const surface=await wait(()=>evaluate(`[...document.querySelectorAll('[aria-label]')].find(e=>e.getClientRects().length&&
+    [${JSON.stringify(label)},'Elegir temporada'].includes(e.getAttribute('aria-label')))?.getAttribute('aria-label')`),'control de temporada '+label);
+  if(surface==='Elegir temporada')await click(surface);
+  await click(label);
+ };
  const size=(width,height)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  const screenshot=async name=>fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  const escape=async()=>{for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});};
@@ -142,13 +148,13 @@ function start(file,args,env){
  await click('Restaurar sobre caché TEST');await has('Restauración sobre caché lista.');
  await cdp('Network.enable');
  await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
- await click('Guía TMDB');await click('T1');await has('15 conocidos');
+ await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
  assert.doesNotMatch(await body(),/\d+\s*%/);
  await screenshot('s4-cache-temporada-15');
- await click('T2');await has('1 conocidos');await has('Temporada 2');
+ await chooseSeason('T2');await has('1 conocidos');await has('Temporada 2');
  await screenshot('s4-cache-temporada-restaurada');
  await click('Ver episodios');await has('TMDB · Temporada 2');await has('1 conocidos');await has('T2 · E01');
- await click('Cuadrícula');await click('T1');await has('15 conocidos');
+ await click('Cuadrícula');await chooseSeason('T1');await has('15 conocidos');
  assert.doesNotMatch(await body(),/\d+\s*%/);
  await has('T1 · E15');
  await click('Marcadas');await has('T1 · E13');
@@ -164,7 +170,7 @@ function start(file,args,env){
   const reopened=await cdp('Page.navigate',{url:reopenUrl});
   assert.equal(reopened.errorText,undefined);
   await has('Base B reabierta.');
-  await click('Guía TMDB');await click('T1');await has('15 conocidos');
+  await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
   await captureText('ficha');
   await cdp('Page.navigate',{url:'about:blank'});
   await cdp('Network.setCacheDisabled',{cacheDisabled:true});

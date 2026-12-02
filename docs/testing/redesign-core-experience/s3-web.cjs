@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), os=require('node:os'), path=require('node:path');
 const {spawn}=require('node:child_process');
 const chrome=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const out=path.resolve('.expo/redesign-s3-evidence');
+const out=path.resolve(process.env.REDESIGN_EVIDENCE_DIR||'.expo/redesign-s3-evidence');
 const port=Number(process.env.S3_METRO_PORT||8225);
 const routerTest=process.env.S3_ROUTER_TEST==='1';
 const children=[], logs=[];
@@ -125,8 +125,21 @@ function start(file,args,env){
    assert.equal(await confirmedZero(),true);
    await click('Cambiar estado: Planeado');
    await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Estado'"),'foco Estado');
-   await click('Puntuación personal');
+   await click('Resumen');
+   await click('Calificar');
    await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Tu puntuación'"),'foco Puntuación');
+   if (process.env.REDESIGN_S4_CHECK==='1') {
+     await capture('s4-editor-calificar-390');
+     await click('Comenzar mi puntuación en 7.0 de 10');
+     await wait(()=>evaluate("[...document.querySelectorAll('[aria-label]')].some(e=>e.getAttribute('aria-label').startsWith('Puntuación personal:'))"),'puntuación persistida');
+     await click('Cerrar editor de puntuación');
+     await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')?.startsWith('Puntuación personal:')"),'retorno de puntuación');
+     await has('Sinopsis local de una serie sintética.');
+     await click('Información');
+     await has('Datos generales');
+     await capture('s4-informacion-local-390');
+   }
+   await click('Mi registro');
    await fill('Notas','Borrador TEST de notas');
    await click('Resumen');
    await click('Mi registro');

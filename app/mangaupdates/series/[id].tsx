@@ -7,6 +7,8 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useAppTheme } from "../../../src/theme/AppThemeProvider";
 import { DetailSections, type DetailSection } from "../../../src/components/browsing/DetailSections";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { EditorialDetails } from "../../../src/components/browsing/EditorialDetails";
+import { editorialRows } from "../../../src/core/editorialPresentation";
 import { EmptyDetailSummary } from "../../../src/components/browsing/EmptyDetailSummary";
 import { TitleDetailHeader } from "../../../src/components/browsing/TitleDetailHeader";
 import { mediaClassificationLabel, mediaYearLabel } from "../../../src/core/presentationLabels";
@@ -37,7 +39,7 @@ export function MangaUpdatesDetail({ parameter, recommendationId, fixture }: {
 }) {
   const router = useRouter();
   const { theme } = useAppTheme();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const [section, setSection] = useState<DetailSection>("summary");
   let id: string | null = null;
   try { id = canonicalSeriesId(parameter); } catch { /* Invalid route never performs HTTP. */ }
@@ -111,7 +113,7 @@ export function MangaUpdatesDetail({ parameter, recommendationId, fixture }: {
     {recommendationId&&<OrganizationButton label="Volver a la recomendación" onPress={()=>router.replace({pathname:"/organize/recommendations/[id]",params:{id:recommendationId}})}/>}
     {!fixture && <Stack.Screen options={{ title: snapshot?.title ?? "MangaUpdates" }} />}
     <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{
-      alignSelf: "center", maxWidth: 800, width: "100%", padding: space.lg, gap: space.md, paddingBottom: space.xl + bottom,
+      alignSelf: "center", maxWidth: 800, width: "100%", padding: space.lg, paddingLeft: space.lg + left, paddingRight: space.lg + right, gap: space.md, paddingBottom: space.xl + bottom,
     }}>
       {!id ? <Text accessibilityRole="alert" style={{ color: theme.semantic.dangerText }}>El identificador de MangaUpdates no es válido.</Text>
         : !available ? <Text style={{ color: theme.global.textPrimary }}>MangaUpdates no está habilitado en esta plataforma. Tu biblioteca local sigue disponible.</Text>
@@ -130,7 +132,7 @@ export function MangaUpdatesDetail({ parameter, recommendationId, fixture }: {
           {section === "summary" && (snapshot.overview?.trim() ? <Text style={{ color: theme.global.textSecondary, lineHeight: 22 }}>{snapshot.overview}</Text> : <EmptyDetailSummary />)}
           <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
-          <Text style={{ color: theme.global.textSecondary }}>{snapshot.genres.join(" · ") || "Sin géneros."}</Text>
+          <EditorialDetails rows={editorialRows(undefined, snapshot, provenance.label)} summary={snapshot.overview} />
           <Pressable accessibilityRole="link" accessibilityLabel={`${provenance.label}, abrir fuente`} onPress={() => {
             setLinkError(null);
             void Linking.openURL(provenance.sourceUrl).catch(() => setLinkError("No pudimos abrir la fuente MangaUpdates."));

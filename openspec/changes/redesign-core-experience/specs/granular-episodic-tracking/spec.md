@@ -3,7 +3,7 @@
 ### Requirement: Interfaz accesible y lecturas acotadas
 La ficha MUST ofrecer vista previa y ruta dedicada virtualizada, agrupación opcional, filtros y estados de carga, vacío, error y desactualización. Si se ofrece cuadrícula compacta para episodios numerados, MUST virtualizarla y reutilizar identidades y selección de la lista. MUST NOT crear celdas de unidades inexistentes desde máximos o totales. MUST ocultar sinopsis e imágenes de unidades hasta acción expresa. Biblioteca y Colecciones MUST compartir agregados por lote y no iniciar peticiones editoriales desde tarjetas. Las acciones MUST identificar la unidad y su estado mediante etiquetas accesibles y operar con teclado, lector, temas y fuente ampliada.
 
-La ruta MUST iniciar en cuadrícula para episodios numerados compatibles y en lista para capítulos u otros formatos que requieran más espacio, respetando la vista explícita compatible. MUST mostrar un selector compacto de alcance y ofrecer filtros y acciones de gestión pertinentes. El toque sobre una unidad en modo normal MUST marcar o desmarcar si la acción es elegible y no exige confirmación. MUST comunicar el resultado tras commit, conservar la fecha existente cuando corresponda y reservar la elección de fecha para una acción expresa. El modo Seleccionar MUST ser explícito, mostrar contador y permitir cancelar sin escribir. MUST conservar confirmaciones obligatorias, disponibilidad, cobertura y vencimiento conforme a los contratos de inventario y selección.
+La ruta MUST iniciar en cuadrícula para episodios numerados compatibles y en lista para capítulos u otros formatos que requieran más espacio, respetando la vista explícita compatible. MUST mostrar un selector compacto de alcance y ofrecer filtros y acciones de gestión pertinentes. El marcado y desmarcado individual MUST conservar el flujo vigente, incluida la confirmación. Los controles MUST separar alcance, resumen, presentación, filtros y gestión. Las acciones masivas MUST aparecer en una barra contextual con contador y margen inferior seguro. MUST comunicar el resultado tras commit, conservar la fecha existente cuando corresponda y reservar la elección de fecha para una acción expresa. El modo Seleccionar MUST ser explícito, mostrar contador y permitir cancelar sin escribir. MUST conservar confirmaciones obligatorias, disponibilidad, cobertura y vencimiento conforme a los contratos de inventario y selección.
 
 #### Scenario: Escala y accesibilidad
 - **WHEN** se navega por listas de 12, 100, 1000 o 5000 unidades en Web o Android
@@ -23,7 +23,7 @@ La ruta MUST iniciar en cuadrícula para episodios numerados compatibles y en li
 
 #### Scenario: Acción individual y modo de selección
 - **WHEN** se pulsa una unidad elegible en modo normal o se activa Seleccionar
-- **THEN** la pulsación normal marca o desmarca una unidad si no requiere confirmación ni una decisión de fecha. La selección solo cambia el conjunto provisional hasta confirmar. Una unidad anunciada conserva su confirmación obligatoria y las fechas existentes se preservan por defecto cuando corresponda
+- **THEN** la acción individual conserva la confirmación vigente. La selección solo cambia el conjunto provisional hasta confirmar. Una unidad anunciada conserva su confirmación obligatoria y las fechas existentes se preservan por defecto cuando corresponda
 
 #### Scenario: Acciones contextuales y cobertura
 - **WHEN** se consulta una guía parcial, obsoleta o el inventario manual

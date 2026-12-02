@@ -235,6 +235,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const scroll = useRef<ScrollView>(null);
   const statusTarget = useRef<View>(null);
   const ratingTarget = useRef<View>(null);
+  const ratingTrigger = useRef<View>(null);
+  const ratingOrigin = useRef<DetailSection>("summary");
   const [quickTarget, setQuickTarget] = useState<{ kind: "status" | "rating" } | null>(null);
   useEffect(() => {
     if (section !== "personal" || !quickTarget) return;
@@ -259,6 +261,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
     return () => cancelAnimationFrame(frame);
   }, [quickTarget, section]);
   const openPersonalControl = (kind: "status" | "rating") => {
+    if (kind === "rating" && quickTarget?.kind !== "rating") ratingOrigin.current = section;
     setSection("personal");
     setQuickTarget({ kind });
   };
@@ -716,6 +719,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
                 focusable
                 onPress={() => router.push(tmdbHref)}
                 style={{
+                  marginEnd: space.sm,
                   minHeight: 44,
                   justifyContent: "center",
                   paddingVertical: 6,
@@ -740,7 +744,9 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           alignSelf: "center",
           gap: space.md,
           maxWidth: 800,
-          padding: 16,
+          padding: space.lg,
+          paddingLeft: space.lg + insets.left,
+          paddingRight: space.lg + insets.right,
           paddingBottom: 16 + (Platform.OS === "web" ? 0 : insets.bottom),
           width: "100%",
         }}
@@ -757,7 +763,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
           <OrganizationButton label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`}
             onPress={() => openPersonalControl("status")} icon="chevron-down" />
-          <OrganizationButton label="Puntuación personal" icon="star-outline" iconOnly onPress={() => openPersonalControl("rating")} />
+          <OrganizationButton label={item.personalRating == null ? "Calificar" : formatPersonalRating(item.personalRating)} accessibilityLabel={item.personalRating == null ? "Calificar" : `Puntuación personal: ${formatPersonalRating(item.personalRating)} de 10`} icon="star-outline" buttonRef={ratingTrigger} onPress={() => openPersonalControl("rating")} />
           {!bindings && <OrganizationButton label="Colecciones del título" icon="folder-outline" iconOnly
             onPress={openCollections} />}
         </View>
@@ -983,6 +989,19 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
               {ratingError}
             </Text>
           ) : null}
+          {quickTarget?.kind === "rating" && <OrganizationButton label="Cerrar editor de puntuación" variant="quiet" onPress={() => {
+            setQuickTarget(null);
+            setSection(ratingOrigin.current);
+            requestAnimationFrame(() => {
+              const trigger = ratingTrigger.current;
+              if (!trigger) return;
+              trigger.focus();
+              if (Platform.OS !== "web") {
+                const handle = findNodeHandle(trigger);
+                if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+              }
+            });
+          }} />}
         </Card>
 
         {!bindings && <OrganizationButton label="Añadir a colecciones" onPress={openCollections} />}
@@ -1110,7 +1129,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         </View>
         <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
-        <EditorialDetails rows={savedEditorialRows(item)} />
+        <EditorialDetails rows={savedEditorialRows(item)} summary={item.overview} />
 
         {localKitsuSources(item.providerReferences, Platform.OS).map(source => <View key={source.reference.externalId} style={{ gap: 8 }}>
           <Text style={{ color: theme.global.textSecondary }}>{source.label}</Text>

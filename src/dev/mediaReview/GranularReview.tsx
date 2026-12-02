@@ -1,7 +1,7 @@
 import { backfillMetadataBaselinesWithDb } from "../../storage/mediaMetadataSchema";
 import { useEffect, useState } from "react";
 import { useAppTheme } from "../../theme/AppThemeProvider";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import * as SQLite from "expo-sqlite";
 import { enableAndVerifyForeignKeys, ensureLibrarySchema } from "../../storage/databaseSchema";
@@ -14,7 +14,7 @@ import { OrganizationButton, OrganizationText } from "../../components/organizat
 import { mediaReviewEnabled } from "./mode";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 
-export default function GranularReview() {
+export default function GranularReview({ onExit }: { onExit?: () => void }) {
   const query=new URLSearchParams(typeof window==="undefined"?"":window.location.search);
   const params={size:query.get("size"),kind:query.get("kind")};
   const [show,setShow]=useState<{source:string;season:number}|null>(null);
@@ -74,8 +74,12 @@ export default function GranularReview() {
       air_date:i===11?"2099-01-01":"2020-01-01",overview:"TEST Sinopsis oculta",runtime:21
     }))};
   }};
-  if(show)return <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide}/>;
-  return <View style={{flex:1,backgroundColor:theme.global.background}}><View style={{maxWidth:700,width:"100%",alignSelf:"center",padding:16,gap:16}}>
+  if(show)return <View style={{flex:1}}>
+    {onExit && <OrganizationButton label="Volver a ficha TEST" onPress={()=>setShow(null)}/>}
+    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide}/>
+  </View>;
+  return <ScrollView style={{flex:1,backgroundColor:theme.global.background}}><View style={{maxWidth:700,width:"100%",alignSelf:"center",padding:16,gap:16}}>
+    {onExit && <OrganizationButton label="Salir de seguimiento TEST" onPress={onExit}/>}
     <OrganizationText heading prominent>{item.title}</OrganizationText>
     <PersonalProgressSection itemId={item.id} classification={item} save={intent=>setPersonalProgress(intent,db)} onRetry={()=>{}} onConfirmed={()=>{}}
       progress={{version:1,itemId:item.id,updatedAt:1,position:item.medium==="comic"?{mode:"chapter",chapter:"12.5"}:{mode:"season-episode",season:3,episode:10}}} />
@@ -83,5 +87,5 @@ export default function GranularReview() {
     <OrganizationText muted>Tema TEST: {effectiveScheme==="light"?"claro":"oscuro"}</OrganizationText>
     <GranularPreview database={db} item={item} fixtureGuide={fixtureGuide} onOpen={(source,season)=>setShow({source,season})}/>
     <OrganizationButton label="Abrir lista TEST" onPress={()=>setShow({source:"manual",season:0})}/>
-  </View></View>;
+  </View></ScrollView>;
 }

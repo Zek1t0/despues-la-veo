@@ -33,7 +33,7 @@ export type AnimeDetailServices = {
 /** Same component for production route and explicitly injected disposable review. */
 export function KitsuAnimeDetail({ id: parameter, services }: { id: unknown; services: AnimeDetailServices }) {
   const { theme } = useAppTheme();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const [section, setSection] = useState<DetailSection>("summary");
   const { languages,preference,ready:preferencesReady,error:preferenceError,retry:retryPreferences } = useMediaLanguages(services.available && !!services.languagePreferences, services.languagePreferences);
   let id: string | null = null;
@@ -87,7 +87,7 @@ export function KitsuAnimeDetail({ id: parameter, services }: { id: unknown; ser
   }
   if(services.recommendation && !preferencesReady)return <View style={{padding:space.lg,gap:space.sm}}><Text style={{color:theme.global.textPrimary}}>{preferenceError??"Comprobando visibilidad…"}</Text>{preferenceError&&button("Reintentar preferencias",retryPreferences)}</View>;
   if(services.recommendation && preference.value.hideSensitive && sensitiveSignal(input?.metadata)===true)return <Text style={{color:theme.global.textPrimary,padding:space.lg}}>Este contenido está oculto por tu preferencia. Volvé a la recomendación para conservarla pendiente.</Text>;
-  return <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ width: "100%", maxWidth: 800, alignSelf: "center", padding: space.lg, gap: space.md, paddingBottom: space.xl + bottom }}>
+  return <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ width: "100%", maxWidth: 800, alignSelf: "center", padding: space.lg, paddingLeft: space.lg + left, paddingRight: space.lg + right, gap: space.md, paddingBottom: space.xl + bottom }}>
     {!id ? <Text accessibilityRole="alert" style={{ color: theme.semantic.dangerText }}>El identificador de Kitsu no es válido.</Text>
       : !services.available ? <Text style={{ color: theme.global.textPrimary }}>Kitsu aún no está habilitado. Tu biblioteca local sigue disponible.</Text>
       : !visible ? <ActivityIndicator accessibilityLabel="Cargando anime de Kitsu" />
@@ -104,7 +104,7 @@ export function KitsuAnimeDetail({ id: parameter, services }: { id: unknown; ser
         <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
         <PublicRating value={resolvePublicRating("kitsu", input?.metadata)} />
-        <EditorialDetails rows={editorialRows(input?.metadata, snapshot, "Kitsu · snapshot de la misma consulta")} />
+        <EditorialDetails summary={snapshot.overview} rows={editorialRows(input?.metadata, snapshot, "Kitsu · snapshot de la misma consulta")} />
         {button("Datos: Kitsu · abrir fuente", () => { void services.source(`${KITSU_DEVELOPMENT_API_BASE}/anime/${id}`).catch(() => setWriteError("No pudimos abrir la fuente Kitsu.")); })}
         </View>
       </> : null}

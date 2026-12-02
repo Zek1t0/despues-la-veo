@@ -2,7 +2,7 @@
 
 ### Requirement: Jerarquía de ficha según el origen
 
-La ficha MUST abrir con identidad, título según idioma, tipo, año y género disponibles, portada y backdrop permitido cuando exista. La ficha local MUST destacar estado y accesos compartidos a puntuación y colecciones. MUST ofrecer Resumen, Mi registro e Información con encabezado común. Resumen MUST presentar el progreso aplicable antes de la sinopsis. Mi registro MUST ofrecer puntuación, notas, etiquetas y colecciones con edición bajo demanda. Información MUST preservar procedencia, atribución y detalles aplicables. Fijar, actualizar metadata, editar o borrar MUST estar disponibles según origen, contexto y elegibilidad.
+La ficha MUST abrir con identidad, título según idioma, tipo, año y género disponibles, portada y backdrop permitido cuando exista. La ficha local MUST destacar estado y accesos compartidos a puntuación y colecciones. MUST ofrecer Resumen, Mi registro e Información con encabezado común. Resumen MUST presentar el progreso aplicable antes de la sinopsis. Mi registro MUST ofrecer puntuación, notas, etiquetas y colecciones con edición bajo demanda. Información MUST agrupar datos generales, títulos e idiomas y metadata y procedencia según disponibilidad, preservar la atribución por campo y omitir duplicaciones de la sinopsis. Los encabezados MUST reservar margen seguro para acciones de proveedor. El acceso de puntuación MUST mostrar Calificar o el valor personal vigente y abrir el editor existente. Fijar, actualizar metadata, editar o borrar MUST estar disponibles según origen, contexto y elegibilidad.
 
 #### Scenario: Ficha guardada o manual
 - **WHEN** se abre un título local incluso offline
