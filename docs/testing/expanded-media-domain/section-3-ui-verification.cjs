@@ -84,7 +84,7 @@ async function main(){
   const sourced=host(Screen,{...item("audiovisual",null,"movie",[refs[0]]),voteAverage:7.5});await sourced.flush();
   assert.equal(nodes(sourced.tree).find(x=>x.type?.name==="PublicRating").props.value.originalValue,7.5);
   const ambiguous=host(Screen,item("audiovisual","anime","ova",[refs[0],{...refs[0],resourceNamespace:"tv"}]));await ambiguous.flush();assert.equal(nodes(ambiguous.tree).find(x=>x.type==="Stack.Screen").props.options.headerRight(),null);
-  for(const filename of ["app/(tabs)/libreria.tsx","app/(tabs)/etiquetas.tsx"]){
+  for(const filename of ["app/(tabs)/biblioteca.tsx","app/(tabs)/etiquetas.tsx"]){
     const source=fs.readFileSync(filename,"utf8");assert.match(source,/accessibilityElementsHidden/);assert.match(source,/statusLabel=\{titleStatusLabel\(item.status, item.medium\)\}/);
     assert.match(source,/importantForAccessibility="no-hide-descendants"/);assert.match(source,/params: \{ id: item.id/);
     assert.match(source,/aria-hidden/);

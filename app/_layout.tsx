@@ -8,6 +8,10 @@ export default function RootLayout() {
   if (mediaReviewEnabled()) {
     const ReviewRoot = require("../src/dev/mediaReview/ReviewRoot").default;
     if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.pathname === "/dev/media-review"
+      && new URLSearchParams(window.location.search).get("library") === "s2") {
+      return <ReviewRoot initialLibrary />;
+    }
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.location?.pathname === "/dev/media-review"
       && new URLSearchParams(window.location.search).get("gallery") === "s1") {
       return <ReviewRoot initialGallery />;
     }

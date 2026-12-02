@@ -109,7 +109,7 @@ export const DARK_ORIGINAL_BASELINE = Object.freeze({
     dangerSurfaceForeground: entry(
       "#f2f2f2",
       "semantic",
-      ["app/settings/tmdb.tsx", "app/title/[id].tsx", "app/(tabs)/libreria.tsx"],
+      ["app/settings/tmdb.tsx", "app/title/[id].tsx", "app/(tabs)/biblioteca.tsx"],
       "semantic.onDangerSurface",
       "Foreground paired with danger surface #4a1f1f; distinct from standalone danger/error feedback.",
       "colors.text"

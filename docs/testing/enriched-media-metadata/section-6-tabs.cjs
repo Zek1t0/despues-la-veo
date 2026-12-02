@@ -58,10 +58,11 @@ const Tabs=Object.assign(()=>{}, {Screen:'Tabs.Screen'});
 Module._load=function(r,p,m){if(r==='expo-router')return {...inherited.call(this,r,p,m),Tabs};if(r==='react-native')return {...inherited.call(this,r,p,m),useWindowDimensions:()=>dimensions};return inherited.call(this,r,p,m);};
 const Layout=require('../../../app/(tabs)/_layout.tsx').default;
 for(const width of [320,390,800])for(const fontScale of [1,1.6,2]){
- dimensions={width,height:700,fontScale};const tree=Layout();const names=nodes(tree).filter(n=>n.type==='Tabs.Screen').map(n=>n.props.name);
- assert.deepEqual(names,['libreria','buscar','etiquetas','actualizaciones','ajustes']);
- const options=tree.props.screenOptions({route:{name:'actualizaciones'}});assert.equal(options.tabBarAccessibilityLabel,'Actualizaciones');assert.ok(options.tabBarStyle.height>=58);const label=options.tabBarLabel({color:'theme-token'});assert.equal(text(label),'Actividad');assert.equal(label.props.style.color,'theme-token');assert.equal(label.props.numberOfLines,undefined);assert.equal(label.props.maxFontSizeMultiplier,undefined);
+ dimensions={width,height:700,fontScale};const tree=Layout();const tabs=nodes(tree).filter(n=>n.type==='Tabs.Screen');
+ assert.deepEqual(tabs.map(n=>n.props.name),['biblioteca','buscar','actividad','retomar','etiquetas','ajustes']);
+ assert.deepEqual(tabs.filter(n=>n.props.options.href!==null).map(n=>n.props.name),['biblioteca','buscar','actividad']);
+ const options=tree.props.screenOptions({route:{name:'actividad'}});assert.equal(options.tabBarAccessibilityLabel,'Actividad');assert.ok(options.tabBarStyle.height>=58);const label=options.tabBarLabel({color:'theme-token'});assert.equal(text(label),'Actividad');assert.equal(label.props.style.color,'theme-token');assert.equal(label.props.numberOfLines,undefined);assert.equal(label.props.maxFontSizeMultiplier,undefined);
  const icon=options.tabBarIcon({color:'theme-token',focused:true,size:22});assert.equal(icon.props.name,'refresh-circle');
 }
-console.log('PASS S6.3 actual tabs component: Library first, fifth tab between Tags/Settings, visible accessible labels, themed Ionicons, 320/390/800 widths and 1/1.6/2 font scale without shrinking/capping fonts. Hook-host, no visual acceptance.');
+console.log('PASS canonical tabs component: Library first, three visible destinations, accessible labels, themed Ionicons, 320/390/800 widths and 1/1.6/2 font scale. Simulated hooks.');
 Module._load=originalLoad;

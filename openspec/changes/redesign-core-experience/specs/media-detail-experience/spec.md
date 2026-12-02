@@ -10,7 +10,7 @@ La ficha MUST abrir con identidad, título según idioma, tipo, año y género d
 
 #### Scenario: Ficha remota disponible o restringida
 - **WHEN** se abre una ficha de proveedor
-- **THEN** la acción principal es Guardar o Abrir en Biblioteca según identidad local resuelta y se conservan atribución, acciones propias, avisos, reintento pertinente y retorno al Inbox cuando aplique
+- **THEN** la acción principal es Guardar o Abrir en Biblioteca según identidad local resuelta y se conservan atribución, acciones propias, avisos, reintento pertinente y retorno a Recomendaciones cuando aplique
 
 #### Scenario: Formato y arte faltante
 - **WHEN** se abre una película, un one-shot o literatura sin arte
@@ -19,3 +19,9 @@ La ficha MUST abrir con identidad, título según idioma, tipo, año y género d
 #### Scenario: Seguimiento vacío o sensible
 - **WHEN** se abre un título elegible sin inventario o con contenido protegido
 - **THEN** hay un único vacío pertinente con acción útil y sin 0/0. La protección se aplica antes de revelar arte o detalles
+
+#### Scenario: Edición personal y alta manual
+- **WHEN** se edita un borrador desde la ficha o el formulario manual rediseñado
+- **THEN** Guardar confirma los cambios válidos y Cancelar descarta el borrador sin confirmación redundante
+- **AND** la posición se integra en su tarjeta sin franja de ancho completo y las acciones quedan alcanzables sobre el inset inferior de Android
+- **AND** se conservan las protecciones de operaciones destructivas y cambios incompatibles sobre datos persistidos

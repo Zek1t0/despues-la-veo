@@ -34,15 +34,15 @@ En `src/components` consolidar contenedor, superficie, acciones, campo, selector
 | Antes | Después |
 |---|---|
 | `/` → Biblioteca | Mismo destino. Sin Inicio independiente. |
-| Biblioteca / Buscar / Etiquetas / Actualizaciones / Ajustes | Biblioteca / Buscar / Actividad. Conservar `/etiquetas`, `/ajustes` y `/actualizaciones` para entradas y retornos. |
-| Biblioteca → Organizar → Colecciones o recomendaciones | Biblioteca → Colecciones / Etiquetas / Inbox. Conservar `/organize` como entrada compatible. |
+| Biblioteca / Buscar / Etiquetas / Actualizaciones / Ajustes | Biblioteca / Buscar / Actividad. Conservar `/etiquetas` y `/ajustes` para entradas y retornos. Biblioteca y Actividad usan /biblioteca y /actividad, con /libreria y /actualizaciones como alias de reemplazo con parámetros. |
+| Biblioteca → Organizar → Colecciones o recomendaciones | Biblioteca → Colecciones / Etiquetas / Recomendaciones. Conservar `/organize` como entrada compatible. |
 | Biblioteca → alta manual / selector local | Mismas rutas y semántica de retorno. |
-| Buscar o Inbox → ficha remota → ficha local o Inbox | Mismas rutas y resolución. Conservar parámetros de recomendación. |
+| Buscar o Recomendaciones → ficha remota → ficha local o Recomendaciones | Mismas rutas y resolución. Conservar parámetros de recomendación. |
 | Ficha local → granular o selector de membresías | Mismas rutas, con ID local, contexto de pin y alcance granular. |
 
-En `app/(tabs)/_layout.tsx` y `ProductionRootLayout` retirar de la barra las entradas de Ajustes y Etiquetas y conservar su resolución en Expo Router. Probar Atrás, enlaces Web y retorno desde picker, ficha, etiqueta e Inbox. Mantener query, vista y foco del origen al regresar cuando sea posible. Ajustes se abre desde el icono nombrado en Biblioteca. Actividad usa el mismo nombre en pestaña y encabezado, manteniendo el feed actual.
+En `app/(tabs)/_layout.tsx` y `ProductionRootLayout` retirar de la barra las entradas de Ajustes y Etiquetas y conservar su resolución en Expo Router. Probar Atrás, enlaces Web y retorno desde picker, ficha, etiqueta e Recomendaciones. Mantener query, vista y foco del origen al regresar cuando sea posible. Ajustes se abre desde el icono nombrado en Biblioteca. Actividad usa el mismo nombre en pestaña y encabezado, manteniendo el feed actual.
 
-En `libreria.tsx`, Retomar usa el snapshot local visible. Filtrar por `watching` con la misma protección sensible del inventario, y ordenar en descendente por una clave por título. Usar el máximo disponible entre `PersonalProgress.updatedAt` y el máximo de `granular_decisions.updated_at` por `owner_id`. Un restablecimiento persistido y un desmarcado explícito cuentan como actividad confirmada. Las descargas, cambios de inventario y simples relecturas no aportan actividad personal. Usar `item.updatedAt` solo cuando ambos relojes de progreso estén ausentes o no disponibles. Desempatar por ID local ascendente con comparación estable. Un reloj válido igual a cero se conserva. El reloj ordena y carece de significado como fecha de consumo o próximo episodio. Los títulos sin progreso siguen siendo elegibles.
+En `biblioteca.tsx`, Retomar usa el snapshot local visible. Filtrar por `watching` con la misma protección sensible del inventario, y ordenar en descendente por una clave por título. Usar el máximo disponible entre `PersonalProgress.updatedAt` y el máximo de `granular_decisions.updated_at` por `owner_id`. Un restablecimiento persistido y un desmarcado explícito cuentan como actividad confirmada. Las descargas, cambios de inventario y simples relecturas no aportan actividad personal. Usar `item.updatedAt` solo cuando ambos relojes de progreso estén ausentes o no disponibles. Desempatar por ID local ascendente con comparación estable. Un reloj válido igual a cero se conserva. El reloj ordena y carece de significado como fecha de consumo o próximo episodio. Los títulos sin progreso siguen siendo elegibles.
 
 `libraryScreenSnapshot.ts` ya obtiene `listPersonalProgressWithDb` y `listGranularCountsWithDb` por lotes. El cursor ya incluye el reloj de su fila. El segundo helper de `granularPresentationRepo.ts` agrupa solo filas con `marked=1` y expone conteos, por lo que el futuro APPLY debe añadir al snapshot una agregación local por propietario que obtenga también el máximo sobre todas las decisiones, contando positivamente solo `marked=1`. Preservar lectura consistente, invalidación tras commit y estados recuperables ante errores de lectura. La consulta no cambia relojes, persistencia ni migraciones y evita red y consultas por tarjeta.
 
@@ -51,7 +51,7 @@ Mostrar hasta cuatro tarjetas iniciales y Ver todos cuando haya más, con el mis
 ```text
 Biblioteca                               [Ajustes]
 Retomar       [portada · título · En curso · posición confirmada] → [Ver todos]
-[Colecciones] [Etiquetas]                 [Inbox]
+[Colecciones] [Etiquetas]                 [Recomendaciones]
 Todos mis títulos
 [Buscar en Biblioteca]   [Recientes ▾]   [Filtros]   [Vista]
 [Categorías]  [Filtros activos · Limpiar]
@@ -60,7 +60,13 @@ Todos mis títulos
 
 La etiqueta de orden refleja el orden activo. Filtros incluye solo criterios de contenido, con chips que actualizan el mismo estado, filtros activos y acción para limpiar. La vista actúa sobre la preferencia de presentación independiente. Usar alternancia cuando existan exactamente dos vistas y selector si hay más. Conservar opciones reales, pins por contexto, orden, persistencia local, error y vacío diferenciados. Tomar la composición de V2 y reemplazar su panel combinado por estos tres controles.
 
+En S2, usar fila estable de contador y Limpiar, omitir contador ante fallo completo y señalar Estado en Filtros. Clasificación se edita por chips. Centrar el modal de Estado y facilitar su cierre superior y scroll. Alta manual añade flecha. Biblioteca Web oculta la barra visual y conserva scroll.
+
 ### S3 · Ficha compartida
+
+Estandarizar los encabezados secundarios con componentes compartidos y usar Recomendaciones como referencia visual. Unificar el tamaño de la flecha de regreso, su área táctil, la alineación vertical, los márgenes y la separación respecto del título.
+
+Integrar la posición manual en la tarjeta sin franja horizontal. Cambiar numeración modifica el borrador sin confirmaciones intermedias ni conversiones. Cancelar descarta el borrador y Guardar confirma. Conservar protecciones de borrado, restablecimiento e incompatibilidad. Rediseñar alta manual y revisar insets inferiores Android de fichas y editores.
 
 En `app/title/[id].tsx`, las tres rutas remotas y `src/providers/kitsu/AnimeDetail.tsx`, compartir encabezado mediante `MediaPoster`, `MediaBanner`, `DetailPoster`, `PosterPlaceholder` y presentación de título vigente. Mantener claves propias por bloque e ID del título. Resolver sensibilidad antes de montar arte y aplicarla al backdrop. Agrupar procedencia solo cuando sea inequívoca. Conservar atribución, disponibilidad, reparto, fecha y metadata mixta aplicables. En producción, el estado se obtiene de la identidad local efectiva y cada editor tiene un solo controlador para ambos puntos de entrada. Mantener borrador al alternar secciones según contrato vigente y reportar fallos sin publicar cambios no confirmados.
 
@@ -110,3 +116,8 @@ Cada checkpoint entrega recorrido, comparación con V2 y brief, capturas TEST id
 ## Migration Plan
 
 Entregar en orden S1–S5 y revertir por superficie si falla un checkpoint. Conservar SQLite v10 y Backup v11 con migraciones previas intactas. La reversión de tema vuelve a resolver los IDs con el catálogo anterior. No requiere migrar SQLite ni reescribir backups. La reversión de navegación se apoya en las rutas conservadas. Ninguna prueba usa biblioteca personal.
+## Change posterior
+
+Rediseñar Etiquetas y Colecciones con collages que cubran su superficie, composición según arte disponible y placeholders solo cuando sean necesarios. Rediseñar también las pantallas internas de Recomendaciones, Actividad y Ajustes.
+
+En el futuro rediseño de Ajustes, centrar el contenedor y limitar su ancho en escritorio. Agrupar las opciones por categoría y presentarlas en filas con icono, título y descripción. Quitar el encabezado duplicado y conservar todas las funcionalidades existentes.

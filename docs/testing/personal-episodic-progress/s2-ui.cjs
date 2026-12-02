@@ -103,7 +103,7 @@ const results=[];async function test(name,fn){await fn();results.push({name,stat
    for(const position of [{mode:'chapter',chapter:'8.5'},{mode:'special',label:'TEST'},{mode:'season-episode',season:1,episode:8}])assert.equal(presentation.progressPositionScale({...p,position},scale),null);
   });
   await test('Library/grid/collection composition and personal fields preserved',async()=>{
-   const library=fs.readFileSync('app/(tabs)/libreria.tsx','utf8'),grid=fs.readFileSync('src/components/browsing/TitleGridCard.tsx','utf8'),collection=fs.readFileSync('app/organize/collections/[id].tsx','utf8');
+   const library=fs.readFileSync('app/(tabs)/biblioteca.tsx','utf8'),grid=fs.readFileSync('src/components/browsing/TitleGridCard.tsx','utf8'),collection=fs.readFileSync('app/organize/collections/[id].tsx','utf8');
    const p={version:1,itemId:id,position:{mode:"episode",episode:5},updatedAt:1};
    for(const [progress,marked,incompatible,want] of [
      [null,0,false,[]],[null,2,false,['2 unidades marcadas']],
@@ -149,7 +149,7 @@ const results=[];async function test(name,fn){await fn();results.push({name,stat
     const chapter=make({itemId,classification:saved});await chapter.flush();await chapter.click('Activar seguimiento manual');await chapter.click('Capítulo decimal');await chapter.fill('Último capítulo','0128,500');await chapter.click('Guardar progreso');
     assert.equal((await repo.getPersonalProgress(itemId,f.db)).position.chapter,'128.5');assert.equal((await readTitle(f.db,itemId)).status,'planned');
    }
-   const route=fs.readFileSync('app/(tabs)/libreria.tsx','utf8');assert.match(route,/router.push\("\/manual-entry"\)/);assert.match(fs.readFileSync('app/manual-entry.tsx','utf8'),/saveManualContent\(input, itemId, undefined, decision\)/);
+   const route=fs.readFileSync('app/(tabs)/biblioteca.tsx','utf8');assert.match(route,/router.push\("\/manual-entry"\)/);assert.match(fs.readFileSync('app/manual-entry.tsx','utf8'),/saveManualContent\(input, itemId, undefined, decision\)/);
   });
   await test('search platform/development matrix remains unchanged and never requests network',async()=>{
    const {productionSearchCategories}=require('../../../src/components/search/searchCategories.ts');

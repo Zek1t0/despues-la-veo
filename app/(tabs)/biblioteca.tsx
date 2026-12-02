@@ -1,5 +1,11 @@
+import { ActionPanel } from "../../src/components/ActionPanel";
+import { OrganizationButton, OrganizationInput, OrganizationOption, OrganizationText } from "../../src/components/organization/OrganizationUI";
+import { ResumeTitleCard } from "../../src/components/browsing/ResumeTitleCard";
+import type { ReviewArtwork } from "../../src/components/browsing/DetailPoster";
+import { selectResumeTitles } from "../../src/core/resumeLibrary";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { controlTarget, gridItemKey, metadataPill, pressedFeedback, radius, space, titleGridColumns, type } from "../../src/theme/presentation";
-import type { PersonalProgress } from "../../src/core/personalProgress";
+
 import { progressPositionCompatible } from "../../src/core/personalProgress";
 import { progressPositionLabel } from "../../src/core/personalProgressPresentation";
 import { PersonalProgressSummary } from "../../src/components/progress/PersonalProgressSummary";
@@ -12,7 +18,7 @@ import { savedMediaPresentation } from "../../src/core/mediaPresentation";
 import { MediaPoster } from "../../src/components/browsing/MediaPoster";
 import { observeLibraryProjection } from "../../src/storage/libraryInvalidation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Platform, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Tabs, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,12 +30,11 @@ import {
   selectVisibleLibraryTitles,
   type LibraryStatusFilter,
   LIBRARY_CLASSIFICATION_FILTERS,
-  isLibraryClassificationFilter,
   type LibraryClassificationFilter,
 } from "../../src/core/libraryView";
 import { ContextualPinIntentQueue } from "../../src/core/contextualPinIntent";
 import { setTitlePinState } from "../../src/storage/titlePinsRepo";
-import { getLibraryScreenSnapshot } from "../../src/storage/libraryScreenSnapshot";
+import { getLibraryScreenSnapshot, type LibraryScreenSnapshot } from "../../src/storage/libraryScreenSnapshot";
 import { titleStatusLabel, mediaClassificationLabel } from "../../src/core/presentationLabels";
 import {
   VIEW_PREFERENCE_DEFAULTS,
@@ -46,12 +51,32 @@ import {
   savedTitleOpenAccessibilityLabel,
   PersonalRatingBadge,
   TitleGridCard,
-  ViewOptionsPanel,
+
   type ViewOptionsSection,
 } from "../../src/components/browsing";
 
 type StatusFilter = LibraryStatusFilter;
 type ClassificationFilter = LibraryClassificationFilter;
+const emptyProgress: Readonly<Record<string, never>> = Object.freeze(Object.create(null));
+
+function LibraryDestination({ label, icon, onPress }: {
+  label: string;
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  onPress: () => void;
+}) {
+  const { theme } = useAppTheme();
+  const [focused, setFocused] = useState(false);
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} focusable onPress={onPress}
+    onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    style={({ pressed }) => ({
+      flexGrow: 1, flexBasis: "auto", minWidth: 112, maxWidth: "100%", minHeight: 48, padding: space.sm, gap: space.sm,
+      flexDirection: "row", alignItems: "center", borderRadius: radius.card, borderWidth: 2,
+      backgroundColor: theme.global.surface, borderColor: focused || pressed ? theme.global.accent : "transparent",
+    })}>
+    <Ionicons name={icon} size={22} color={theme.global.accent} accessible={false} />
+    <Text style={[type.control, { flexShrink: 1, minWidth: 0, color: theme.global.textPrimary }]}>{label}</Text>
+  </Pressable>;
+}
 
 function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
   const { theme } = useAppTheme();
@@ -121,6 +146,7 @@ function Pill({
 
 export type LibraryScreenServices = Readonly<{
   languagePreferences?: MediaLanguageServices;
+  reviewArtwork?: Readonly<Record<string, ReviewArtwork>>;
   getLibraryScreenSnapshot: typeof getLibraryScreenSnapshot;
   deleteSavedTitle: typeof deleteSavedTitle;
   upsertSavedTitle: typeof upsertSavedTitle;
@@ -136,7 +162,7 @@ const personalLibraryServices: LibraryScreenServices = {
 };
 
 /** Bindings are fixed for this mounted screen; default remains the personal repository. */
-export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenServices } = {}) {
+export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }: { bindings?: LibraryScreenServices; resumeOnly?: boolean; onReturn?: () => void } = {}) {
   const {
     getLibraryScreenSnapshot, deleteSavedTitle, upsertSavedTitle, setTitlePinState,
     getViewPreference, setViewPreference, useFocusEffect, useRouter,
@@ -150,8 +176,10 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
   const [pinnedAtById, setPinnedAtById] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [snapshotReady, setSnapshotReady] = useState(false);
-  const [granularCounts,setGranularCounts] = useState<Record<string,number>>({});
-  const [progressById, setProgressById] = useState<Record<string, PersonalProgress>>({});
+  const [progressSnapshot, setProgressSnapshot] = useState<Pick<LibraryScreenSnapshot,
+    "progressById" | "granularCounts" | "granularUpdatedAt" | "progressReadError">>();
+  const { progressById: cursorById, granularCounts = emptyProgress, granularUpdatedAt = emptyProgress, progressReadError } = progressSnapshot ?? {};
+  const progressById: NonNullable<LibraryScreenSnapshot["progressById"]> = cursorById ?? emptyProgress;
   const [snapshotError, setSnapshotError] = useState<string | null>(null);
 
   const [q, setQ] = useState("");
@@ -164,8 +192,10 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
     VIEW_PREFERENCE_DEFAULTS["library.sort"]
   );
   const [preferencesReady, setPreferencesReady] = useState(false);
-  const [optionsVisible, setOptionsVisible] = useState(false);
-  const [isSearchActive, setIsSearchActive] = useState(false);
+  const [panel, setPanel] = useState<"sort" | "filters" | null>(null);
+  const sortButton = useRef<View>(null);
+  const filterButton = useRef<View>(null);
+  const insets = useSafeAreaInsets();
   const confirmedViewMode = useRef<LibraryViewMode>(
     VIEW_PREFERENCE_DEFAULTS["library.viewMode"]
   );
@@ -184,6 +214,7 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
   const sortSelectionId = useRef(0);
   const latestPinnedAtById = useRef<Map<string, number>>(new Map());
   const pinIntentQueues = useRef<Map<string, ContextualPinIntentQueue>>(new Map());
+  const pinIntentRevision = useRef(0);
   const mounted = useRef(true);
 
   const showPreferenceError = useCallback(() => {
@@ -290,31 +321,6 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
   const optionSections = useMemo<ViewOptionsSection[]>(
     () => [
       {
-        presentation: "layout",
-        id: "appearance",
-        title: "Apariencia",
-        selectedId: viewMode,
-        onSelect: (optionId) => {
-          if (optionId === "detail" || optionId === "grid") {
-            void selectViewMode(optionId);
-          }
-        },
-        options: [
-          {
-            id: "detail",
-            title: "Detalle",
-            accessibilityLabel: "Mostrar Biblioteca en detalle",
-            indicator: <Ionicons color={theme.global.textSecondary} name="list-outline" size={24} />,
-          },
-          {
-            id: "grid",
-            title: "Mosaico",
-            accessibilityLabel: "Mostrar Biblioteca en mosaico",
-            indicator: <Ionicons color={theme.global.textSecondary} name="grid-outline" size={24} />,
-          },
-        ],
-      },
-      {
         presentation: "compact",
         id: "sort",
         title: "Ordenar",
@@ -323,7 +329,7 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
           if (isLibrarySort(optionId)) void selectSort(optionId);
         },
         options: [
-          { id: "updated-desc", title: "Actualizados recientemente" },
+          { id: "updated-desc", title: "Recientes" },
           { id: "title-asc", title: "Título A–Z" },
           { id: "title-desc", title: "Título Z–A" },
           { id: "rating-desc", title: "Puntuación TMDB" },
@@ -356,96 +362,68 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
           { id: "dropped", title: "Abandonados" },
         ],
       },
-      {
-        presentation: "compact",
-        id: "classification",
-        title: "Clasificación",
-        selectedId: classificationFilter,
-        onSelect: (optionId) => {
-          if (isLibraryClassificationFilter(optionId)) {
-            setClassificationFilter(optionId);
-          }
-        },
-        options: LIBRARY_CLASSIFICATION_FILTERS.map(({ value, label }) => ({ id: value, title: label })),
-      },
     ],
-    [selectSort, selectViewMode, sort, statusFilter, theme.global.textSecondary, classificationFilter, viewMode]
+    [selectSort, sort, statusFilter]
   );
 
-  const libraryReadGeneration = useRef(0);
-  useEffect(() => () => { libraryReadGeneration.current++; }, []);
-  const refresh = useCallback(async () => {
-    const generation = ++libraryReadGeneration.current;
-    setLoading(true);
-    setSnapshotReady(false);
-    setSnapshotError(null);
-    try {
-      await Promise.all([...pinIntentQueues.current.values()].map((queue) => queue.whenIdle()));
-      const snapshot = await getLibraryScreenSnapshot();
-      if (generation !== libraryReadGeneration.current) return;
+  const observation = useRef<{ refresh: () => Promise<void> } | null>(null);
+  useFocusEffect(useCallback(() => {
+    const observer = observeLibraryProjection(async () => {
+      const pinRevision = pinIntentRevision.current;
+      await Promise.all([...pinIntentQueues.current.values()].map(queue => queue.whenIdle()));
+      return { snapshot: await getLibraryScreenSnapshot(), pinRevision };
+    }, ({ snapshot, pinRevision }) => {
       setItems(snapshot.items);
-      if (snapshot.progressById) setProgressById(snapshot.progressById); if (snapshot.granularCounts) setGranularCounts(snapshot.granularCounts);
-      const loadedPinnedAtById = new Map(
-        snapshot.pins.map((pin) => [pin.savedTitleId, pin.pinnedAt] as const)
-      );
-      latestPinnedAtById.current = new Map(loadedPinnedAtById);
-      pinIntentQueues.current = new Map(
-        snapshot.items.map((item) => [
-          item.id,
-          new ContextualPinIntentQueue(loadedPinnedAtById.get(item.id) ?? null),
-        ])
-      );
-      setPinnedAtById(new Map(loadedPinnedAtById));
+      setProgressSnapshot({
+        progressById: snapshot.progressById,
+        granularCounts: snapshot.granularCounts,
+        granularUpdatedAt: snapshot.granularUpdatedAt,
+        progressReadError: snapshot.progressReadError,
+      });
+      if (pinRevision === pinIntentRevision.current) {
+        const pins = new Map(snapshot.pins.map(pin => [pin.savedTitleId, pin.pinnedAt]));
+        latestPinnedAtById.current = pins;
+        pinIntentQueues.current.clear();
+        setPinnedAtById(pins);
+      }
       setSnapshotReady(true);
-    } catch (error) {
-      if (generation !== libraryReadGeneration.current) return;
+      setSnapshotError(null);
+      setLoading(false);
+    }, undefined, error => {
       console.error("No se pudo cargar la Biblioteca.", error);
-      const message = "No se pudo cargar la Biblioteca. Podés volver a intentar.";
-      setSnapshotError(message);
+      setSnapshotError("No se pudo cargar la Biblioteca. Podés volver a intentar.");
+      setLoading(false);
+    }, true);
+    observation.current = observer;
+    return () => { observation.current = null; observer(); };
+  }, [getLibraryScreenSnapshot]));
 
-    } finally {
-      if (generation === libraryReadGeneration.current) setLoading(false);
-    }
+  const refresh = useCallback(async (showLoading = false) => {
+    if (showLoading) setLoading(true);
+    await observation.current?.refresh();
   }, []);
 
-  useFocusEffect(
-    React.useCallback(() => {
-      refresh();
-    }, [refresh])
-  );
+  const publicItems = useMemo(() => mediaReady && !mediaError
+    ? items.filter(item => savedContentVisible(item, preference.value.hideSensitive)).map(item => presentSavedTitle(item, languages))
+    : [], [items, languages, mediaReady, mediaError, preference.value.hideSensitive]);
 
-  useEffect(() => observeLibraryProjection(async () => {
-    await Promise.all([...pinIntentQueues.current.values()].map(queue => queue.whenIdle()));
-    return getLibraryScreenSnapshot();
-  }, snapshot => {
-    libraryReadGeneration.current++;
-    setItems(snapshot.items);
-    if (snapshot.progressById) setProgressById(snapshot.progressById); if (snapshot.granularCounts) setGranularCounts(snapshot.granularCounts);
-    setPinnedAtById(new Map(snapshot.pins.map(pin => [pin.savedTitleId, pin.pinnedAt])));
-    setSnapshotReady(true); setSnapshotError(null); setLoading(false);
-  }), []);
-
-  const visibleItems = useMemo(() => {
-    return selectVisibleLibraryTitles({
-      items: (mediaReady?items.filter(item=>savedContentVisible(item,preference.value.hideSensitive)):[]).map(item => presentSavedTitle(item, languages)),
-      pinnedAtById,
-      query: q,
-      sort,
-      statusFilter,
-      classificationFilter,
-    });
-  }, [items, languages, mediaReady,preference.value.hideSensitive,pinnedAtById, q, sort, statusFilter, classificationFilter]);
-
+  const visibleItems = useMemo(() => selectVisibleLibraryTitles({
+    items: publicItems, pinnedAtById, query: q, sort, statusFilter, classificationFilter,
+  }), [publicItems, pinnedAtById, q, sort, statusFilter, classificationFilter]);
+  const resumeItems = useMemo(() => snapshotError ? [] : selectResumeTitles(publicItems, progressById, granularUpdatedAt),
+    [publicItems, progressById, granularUpdatedAt, snapshotError]);
   const gridGap = 12;
-  const availableListWidth = Math.max(0, Math.min(windowWidth - 32, 1168));
+  const maxLibraryWidth = 1200;
+  const headerMargin = space.lg + Math.max(0, (windowWidth - maxLibraryWidth) / 2);
+  const availableListWidth = Math.max(0, Math.min(windowWidth - 2 * space.lg - insets.left - insets.right, 1168));
   const gridColumns =
-    viewMode === "grid"
+    viewMode === "grid" && !resumeOnly
       ? titleGridColumns(availableListWidth, gridGap, fontScale)
       : 1;
   const gridCardWidth = Math.floor(
     (availableListWidth - gridGap * (gridColumns - 1)) / gridColumns
   );
-  const listLayoutKey = `${viewMode}-${gridColumns}`;
+  const listLayoutKey = `${viewMode}-${gridColumns}-${resumeOnly}`;
 
   async function remove(id: string) {
     if (Platform.OS === "web") {
@@ -503,6 +481,7 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
   }, []);
 
   const toggleLibraryPin = useCallback((savedTitleId: string) => {
+    pinIntentRevision.current++;
     const intent = pinIntentQueues.current.get(savedTitleId) ??
       new ContextualPinIntentQueue(latestPinnedAtById.current.get(savedTitleId) ?? null);
     pinIntentQueues.current.set(savedTitleId, intent);
@@ -530,298 +509,97 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
     );
   }, [showPinError]);
 
-  const closeMobileSearch = () => {
-    setQ("");
-    setIsSearchActive(false);
-  };
-
   const clearFilters = () => {
     setQ("");
     setStatusFilter("all");
     setClassificationFilter("all");
   };
-  const activeFilters = [
-    q.trim() && `“${q.trim()}”`,
-    statusFilter !== "all" && titleStatusLabel(statusFilter),
-    classificationFilter !== "all" &&
-      LIBRARY_CLASSIFICATION_FILTERS.find(({ value }) => value === classificationFilter)?.label,
-  ].filter(Boolean);
+  const hasFilters = !!q.trim() || statusFilter !== "all" || classificationFilter !== "all";
   const sortLabel = optionSections.find(section => section.id === "sort")
     ?.options.find(option => option.id === sort)?.title;
 
   const addManual = () => router.push("/manual-entry");
-  const pickerAction = (iconOnly: boolean) => (
-    <Pressable accessibilityRole="button" accessibilityLabel="¿Qué veo hoy?" focusable
-              onPress={() => router.push("/library-picker")}
-              style={({ pressed }) => [{
-                minHeight: controlTarget, minWidth: controlTarget, justifyContent: "center", paddingHorizontal: space.sm, borderRadius: radius.control,
-                flexDirection: "row", alignItems: "center", alignSelf: "center", gap: space.xs,
-                backgroundColor: theme.global.surfaceSecondary,
-              }, pressed && pressedFeedback]}>
-              <Ionicons name="shuffle-outline" size={18} color={theme.global.accent} />
-              {!iconOnly && <Text style={[type.control, { color: theme.global.textPrimary }]}>¿Qué veo hoy?</Text>}
-            </Pressable>
-  );
+  const openTitle = (id: string) => router.push({ pathname: "/title/[id]", params: { id, pinContext: "library" } });
+  const resumeWidth = Math.min(360, availableListWidth - space.xl);
+  const renderResume = (item: SavedTitleWithProviderReferences, width: number) =>
+    <ResumeTitleCard key={item.id} item={item} width={width} progress={progressById[item.id]}
+      marked={granularCounts[item.id]} reviewArtwork={bindings?.reviewArtwork?.[item.id]} onPress={() => openTitle(item.id)} />;
+  const row = { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm } as const;
 
-  const manualAction = (iconOnly: boolean) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Agregar manualmente"
-      focusable
-      onPress={addManual}
-      style={({ pressed }) => [{
-        alignItems: "center", justifyContent: "center",
-        minHeight: controlTarget, minWidth: controlTarget,
-        borderRadius: radius.control, paddingHorizontal: space.sm,
-        backgroundColor: theme.global.surfaceSecondary,
-      }, pressed && pressedFeedback]}
-    >
-      {iconOnly ? <Ionicons name="add" size={22} color={theme.global.textPrimary} /> :
-        <Text style={[type.control, { color: theme.global.textPrimary }]}>Agregar manualmente</Text>}
-    </Pressable>
-  );
-
-  const [organizeFocused,setOrganizeFocused] = useState(false);
-  const organizeAction = (iconOnly: boolean) => (
-    <Pressable accessibilityRole="button" accessibilityLabel="Organizar" focusable onFocus={() => setOrganizeFocused(true)} onBlur={() => setOrganizeFocused(false)} onPress={() => router.push("/organize")}
-      style={({ pressed }) => [{ minHeight: controlTarget, minWidth: controlTarget, maxWidth: iconOnly ? controlTarget : undefined,
-        flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.xs, paddingHorizontal: space.sm,
-        marginRight: space.sm, borderRadius: radius.control, borderWidth: 1, borderColor: organizeFocused ? theme.global.accent : theme.global.borderStrong,
-        backgroundColor: theme.global.surfaceSecondary }, pressed && pressedFeedback]}>
-      <Ionicons name="folder-outline" size={20} color={theme.global.textPrimary} accessible={false} />
-      {!iconOnly && <Text style={[type.control, { color: theme.global.textPrimary }]}>Organizar</Text>}
-    </Pressable>
-  );
-
-  const renderMobileOptionsButton = () => (
-    <Pressable
-      accessibilityLabel="Abrir opciones de Biblioteca"
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !preferencesReady }}
-      disabled={!preferencesReady}
-      hitSlop={6}
-      onPress={() => setOptionsVisible(true)}
-      style={({ pressed }) => ({
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: 44,
-        minWidth: 44,
-        opacity: !preferencesReady ? 0.45 : pressed ? 0.7 : 1,
-      })}
-    >
-      <Ionicons color={theme.global.textPrimary} name="options-outline" size={23} />
-    </Pressable>
+  const libraryHeader = resumeOnly ? (
+    <View style={{ gap: space.md }}>
+      {onReturn && <OrganizationButton label="Volver a Biblioteca" icon="arrow-back" onPress={onReturn} />}
+      <OrganizationText heading prominent>Retomar · Todos</OrganizationText>
+    </View>
+  ) : (
+    <View style={{ gap: space.xl }}>
+      {bindings && <View style={[row, { justifyContent: "space-between" }]}>
+        <OrganizationText heading prominent>Biblioteca</OrganizationText>
+        <OrganizationButton label="Ajustes" icon="settings-outline" iconOnly onPress={() => router.push("/(tabs)/ajustes")} />
+      </View>}
+      {resumeItems.length > 0 && <View style={{ gap: space.sm }}>
+        <View style={[row, { justifyContent: "space-between" }]}>
+          <OrganizationText heading prominent>Retomar</OrganizationText>
+          {resumeItems.length > 4 && <OrganizationButton label="Ver todos" variant="quiet" icon="chevron-forward" onPress={() => router.push("/(tabs)/retomar")} />}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} testID="library-resume-carousel"
+          contentContainerStyle={{ gap: space.sm }} keyboardShouldPersistTaps="handled">
+          {resumeItems.slice(0, 4).map(item => renderResume(item, Math.max(1, resumeWidth)))}
+        </ScrollView>
+      </View>}
+      <View style={row}>
+        <LibraryDestination label="Colecciones" icon="folder-outline" onPress={() => router.push("/organize/collections")} />
+        <LibraryDestination label="Etiquetas" icon="pricetag-outline" onPress={() => router.push("/(tabs)/etiquetas")} />
+        <OrganizationButton label="Recomendaciones" icon="mail-outline"
+          onPress={() => router.push("/organize/recommendations")} />
+      </View>
+      <View style={{ gap: space.md }}>
+        <OrganizationText heading prominent>Todos mis títulos</OrganizationText>
+        <View style={[row, { columnGap: space.xs }]}>
+          <OrganizationButton label="¿Qué veo hoy?" variant="link" icon="shuffle-outline" onPress={() => router.push("/library-picker")} />
+          <OrganizationButton label="Alta manual" accessibilityLabel="Agregar manualmente" variant="link" icon="add" onPress={addManual} />
+        </View>
+        <OrganizationInput label="Buscar en Biblioteca" placeholder="Título o etiqueta" value={q} onChangeText={setQ} />
+        <View style={row}>
+          <OrganizationButton label={sortLabel ?? "Recientes"} icon="chevron-down" buttonRef={sortButton}
+            expanded={panel === "sort"} onPress={() => setPanel("sort")} disabled={!preferencesReady} />
+          <OrganizationButton label="Filtros" icon={statusFilter === "all" ? "options-outline" : "checkmark-circle-outline"}
+            selectionIcon={false} buttonRef={filterButton} selected={statusFilter !== "all"}
+            expanded={panel === "filters"} onPress={() => setPanel("filters")} />
+          <OrganizationButton label={viewMode === "grid" ? "Mostrar Biblioteca en detalle" : "Mostrar Biblioteca en mosaico"}
+            icon={viewMode === "grid" ? "list-outline" : "grid-outline"} iconOnly
+            disabled={!preferencesReady} onPress={() => void selectViewMode(viewMode === "grid" ? "detail" : "grid")} />
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+          {LIBRARY_CLASSIFICATION_FILTERS.map(({ value, label }) => <OrganizationButton key={value} label={label}
+            selected={classificationFilter === value} onPress={() => setClassificationFilter(value)} />)}
+        </ScrollView>
+        <View testID="library-result-tools" style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+          <View accessibilityLiveRegion="polite" style={{ flex: 1, minWidth: 0 }}>
+            {!snapshotError && snapshotReady && mediaReady && !mediaError &&
+              <OrganizationText muted>{visibleItems.length} {visibleItems.length === 1 ? "resultado" : "resultados"}</OrganizationText>}
+          </View>
+          <OrganizationButton label="Limpiar" accessibilityLabel="Limpiar filtros" variant="quiet" disabled={!hasFilters} onPress={clearFilters} />
+        </View>
+      </View>
+    </View>
   );
 
   return (
     <>
-      {!bindings && Platform.OS === "web" && <Tabs.Screen options={{ headerRight: () => organizeAction(windowWidth < 640 || fontScale > 1.5) }} />}
-      {!bindings && Platform.OS !== "web" ? (
-        <Tabs.Screen
-          options={{
-            headerLeft: isSearchActive
-              ? () => (
-                  <Pressable
-                    accessibilityLabel="Cerrar búsqueda"
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={closeMobileSearch}
-                    style={({ pressed }) => ({
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 44,
-                      minWidth: 44,
-                      opacity: pressed ? 0.7 : 1,
-                    })}
-                  >
-                    <Ionicons color={theme.global.textPrimary} name="arrow-back" size={24} />
-                  </Pressable>
-                )
-              : undefined,
-            headerTitle: () =>
-              isSearchActive ? (
-                <TextInput
-                  accessibilityLabel="Buscar en Biblioteca"
-                  autoFocus
-                  onChangeText={setQ}
-                  placeholder="Buscar por título o etiqueta…"
-                  placeholderTextColor={theme.global.textMuted}
-                  style={{
-                    backgroundColor: theme.global.inputBackground,
-                    borderColor: theme.global.borderStrong,
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    color: theme.global.textPrimary,
-                    flex: 1,
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    width: "100%",
-                  }}
-                  value={q}
-                />
-              ) : (
-                <Text accessibilityLabel="Biblioteca" numberOfLines={1} style={{ maxWidth: Math.max(40, windowWidth - 276), color: theme.global.textPrimary, fontSize: 18, fontWeight: "900" }}>
-                  Biblioteca
-                </Text>
-              ),
-            headerRight: () => (
-              <View style={{ flexDirection: "row", gap: 4 }}>
-                {!isSearchActive ? (
-                  <Pressable
-                    accessibilityLabel="Buscar en Biblioteca"
-                    accessibilityRole="button"
-                    hitSlop={6}
-                    onPress={() => setIsSearchActive(true)}
-                    style={({ pressed }) => ({
-                      alignItems: "center",
-                      justifyContent: "center",
-                      minHeight: 44,
-                      minWidth: 44,
-                      opacity: pressed ? 0.7 : 1,
-                    })}
-                  >
-                    <Ionicons color={theme.global.textPrimary} name="search" size={22} />
-                  </Pressable>
-                ) : null}
-                {renderMobileOptionsButton()}
-                {!isSearchActive && pickerAction(true)}
-                {!isSearchActive && manualAction(true)}
-                {!isSearchActive && organizeAction(true)}
-              </View>
-            ),
-          }}
-        />
-      ) : null}
-
-      <View
-        style={{
-          alignSelf: "center",
-          backgroundColor: theme.global.background,
-          flex: 1,
-          gap: space.sm,
-          maxWidth: 1200,
-          paddingHorizontal: space.lg,
-          paddingVertical: space.sm,
-          width: "100%",
-        }}
-      >
-      {bindings || Platform.OS === "web" ? (
-        <View style={{ gap: 10 }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
-            <TextInput
-              accessibilityLabel="Buscar en Biblioteca"
-              onChangeText={setQ}
-              placeholder="Buscar por título o etiqueta…"
-              placeholderTextColor={theme.global.textMuted}
-              style={{
-                backgroundColor: theme.global.inputBackground,
-                borderColor: theme.global.borderStrong,
-                borderRadius: 12,
-                borderWidth: 1,
-                color: theme.global.textPrimary,
-                flex: 1,
-                minHeight: 44,
-                minWidth: 0,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-              }}
-              value={q}
-            />
-            <Pressable
-              accessibilityLabel="Abrir opciones de Biblioteca"
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !preferencesReady }}
-              disabled={!preferencesReady}
-              focusable
-              onPress={() => setOptionsVisible(true)}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                backgroundColor: preferencesReady
-                  ? theme.global.surfaceSecondary
-                  : theme.semantic.disabledSurface,
-                borderColor: theme.global.borderStrong,
-                borderRadius: 12,
-                borderWidth: 1,
-                flexDirection: "row",
-                gap: 8,
-                minHeight: 44,
-                opacity: !preferencesReady ? 0.5 : pressed ? 0.78 : 1,
-                paddingHorizontal: 12,
-              })}
-            >
-              <Ionicons
-                color={preferencesReady ? theme.global.textPrimary : theme.semantic.disabledText}
-                name="options-outline"
-                size={20}
-              />
-              {(windowWidth >= 420 && fontScale <= 1.3) && <Text
-                style={{
-                  color: preferencesReady ? theme.global.textPrimary : theme.semantic.disabledText,
-                  fontWeight: "800",
-                }}
-              >
-                Opciones
-              </Text>}
-            </Pressable>
-            {!bindings && pickerAction(windowWidth < 850 || fontScale > 1.2)}
-            {!bindings && manualAction(windowWidth < 640 || fontScale > 1.2)}
-          </View>
-
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            <Chip label="Todos" active={statusFilter === "all"} onPress={() => setStatusFilter("all")} />
-            <Chip label="Planeados" active={statusFilter === "planned"} onPress={() => setStatusFilter("planned")} />
-            <Chip label={titleStatusLabel("watching")} active={statusFilter === "watching"} onPress={() => setStatusFilter("watching")} />
-            <Chip label="Terminados" active={statusFilter === "done"} onPress={() => setStatusFilter("done")} />
-            <Chip label="Abandonados" active={statusFilter === "dropped"} onPress={() => setStatusFilter("dropped")} />
-          </View>
-
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {LIBRARY_CLASSIFICATION_FILTERS.map(({ value, label }) => (
-              <Chip key={value} label={label} active={classificationFilter === value} onPress={() => setClassificationFilter(value)} />
-            ))}
-          </View>
-
-        </View>
-      ) : null}
-
-      {Platform.OS !== "web" ? (
-        <View style={{ gap: 8 }}>
-          <ScrollView
-            contentContainerStyle={{ gap: 8 }}
-            horizontal
-            keyboardShouldPersistTaps="handled"
-            showsHorizontalScrollIndicator={false}
-          >
-            <Chip label="Todos" active={statusFilter === "all"} onPress={() => setStatusFilter("all")} />
-            <Chip label="Planeados" active={statusFilter === "planned"} onPress={() => setStatusFilter("planned")} />
-            <Chip label={titleStatusLabel("watching")} active={statusFilter === "watching"} onPress={() => setStatusFilter("watching")} />
-            <Chip label="Terminados" active={statusFilter === "done"} onPress={() => setStatusFilter("done")} />
-            <Chip label="Abandonados" active={statusFilter === "dropped"} onPress={() => setStatusFilter("dropped")} />
-          </ScrollView>
-        </View>
-      ) : null}
-
-      <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm }}>
-        <View style={{ flexGrow: 1, flexShrink: 1, gap: space.xs }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space.md, rowGap: space.xs }}>
-            {snapshotReady && mediaReady && !mediaError && (
-              <Text style={[type.control, { color: theme.global.textPrimary }]}>
-                {visibleItems.length} {visibleItems.length === 1 ? "resultado" : "resultados"}
-              </Text>
-            )}
-            {preferencesReady && <Text style={[type.caption, { color: theme.global.textSecondary }]}>Orden: {sortLabel}</Text>}
-
-          </View>
-          {activeFilters.length > 0 && (
-            <Text style={[type.caption, { color: theme.global.textSecondary }]}>
-              Filtros: {activeFilters.join(" · ")}
-            </Text>
-          )}
-        </View>
-        {activeFilters.length > 0 && <Chip label="Limpiar filtros" active={false} onPress={clearFilters} />}
-      </View>
-
+      {!bindings && !resumeOnly && <Tabs.Screen options={{ headerTitleContainerStyle: { marginStart: headerMargin },
+        headerRight: () => <View style={{ marginEnd: headerMargin }}>
+          <OrganizationButton label="Ajustes" icon="settings-outline" iconOnly onPress={() => router.push("/(tabs)/ajustes")} />
+        </View> }} />}
+      <View style={{ alignSelf: "center", backgroundColor: theme.global.background, flex: 1,
+        maxWidth: maxLibraryWidth, paddingLeft: space.lg + insets.left, paddingRight: space.lg + insets.right, width: "100%" }}>
+      {!snapshotError && progressReadError != null && <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: space.xs }}>
+        <OrganizationText muted>Parte del progreso no está disponible.</OrganizationText>
+        <OrganizationButton label="Reintentar progreso" variant="quiet" onPress={() => void refresh()} />
+      </View>}
       <SensitiveFilterStatus active={preference.value.hideSensitive} ready={mediaReady} error={mediaError} onRetry={retryMedia}/>
+      {(loading || !mediaReady || snapshotError || !snapshotReady || mediaError) &&
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>{libraryHeader}</ScrollView>}
       {loading || (!mediaReady && !mediaError) ? (
         <View style={{ alignItems: "center", gap: 10, paddingVertical: 32 }}>
           <ActivityIndicator color={theme.global.textPrimary} />
@@ -839,7 +617,7 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
             accessibilityLabel="Reintentar cargar la Biblioteca"
             accessibilityRole="button"
             focusable
-            onPress={() => void refresh()}
+            onPress={() => void refresh(true)}
             style={({ pressed }) => ({
               alignItems: "center",
               backgroundColor: theme.global.surfaceSecondary,
@@ -858,15 +636,22 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
         </View>
       ) : mediaError ? null : (
         <FlatList
+          nativeID={resumeOnly ? undefined : "library-inventory-scroll"}
+          tabIndex={Platform.OS === "web" && !resumeOnly ? 0 : undefined}
+          accessibilityLabel={resumeOnly ? "Títulos para retomar" : "Inventario de Biblioteca"}
+          testID={!resumeOnly && viewMode === "grid" ? "library-inventory-grid" : undefined}
           columnWrapperStyle={
             gridColumns > 1 ? { gap: gridGap } : undefined
           }
-          data={visibleItems}
+          data={resumeOnly ? resumeItems : visibleItems}
+          ListHeaderComponent={libraryHeader}
+          keyboardShouldPersistTaps="handled"
           key={listLayoutKey}
           keyExtractor={(x) => gridItemKey(x.id)}
           numColumns={gridColumns}
-          contentContainerStyle={{ gap: viewMode === "grid" ? gridGap : 10, paddingBottom: 24 }}
+          contentContainerStyle={{ gap: viewMode === "grid" ? gridGap : 10, paddingVertical: space.xl }}
           renderItem={({ item }) => {
+            if (resumeOnly) return renderResume(item, availableListWidth);
             if (viewMode === "grid") {
               return (
                 <TitleGridCard
@@ -883,7 +668,7 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
                   personalRating={item.personalRating}
                   progress={progressById[item.id]} granularMarked={granularCounts[item.id]}
                   progressIncompatible={!!progressById[item.id]?.position && !progressPositionCompatible(item, progressById[item.id].position)}
-                  style={{ width: gridCardWidth }}
+                  style={gridColumns === 1 ? { width: "100%" } : { width: gridCardWidth, flexShrink: 1 }}
                   title={item.title}
                   kindLabel={mediaClassificationLabel(item)}
                 />
@@ -1037,30 +822,36 @@ export default function LibraryScreen({ bindings }: { bindings?: LibraryScreenSe
               </View>
             );
           }}
-          ListEmptyComponent={
+          ListEmptyComponent={resumeOnly ? <OrganizationText muted>No hay títulos en curso.</OrganizationText> :
             <View style={{ paddingVertical: space.xl, gap: space.sm, alignItems: "flex-start" }}>
               <Text accessibilityRole="header" style={[type.heading, { color: theme.global.textPrimary }]}>
                 {items.length === 0 ? "Tu Biblioteca está vacía" :
-                  activeFilters.length ? "No hay coincidencias" : "No hay títulos visibles"}
+                  hasFilters ? "No hay coincidencias" : "No hay títulos visibles"}
               </Text>
               {items.length === 0 && !bindings && (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
                   <Chip label="Buscar" active={false} onPress={() => router.push("/buscar")} />
-                  {manualAction(false)}
+                  <OrganizationButton label="Agregar manualmente" onPress={addManual} />
                 </View>
               )}
-              {items.length > 0 && activeFilters.length > 0 &&
-                <Chip label="Limpiar filtros" active={false} onPress={clearFilters} />}
             </View>
           }
         />
       )}
 
-      <ViewOptionsPanel
-        onClose={() => setOptionsVisible(false)}
-        sections={optionSections}
-        visible={optionsVisible}
-      />
+      <ActionPanel centered={panel === "filters"} title={panel === "sort" ? "Ordenar Biblioteca" : "Filtros de Biblioteca"}
+        visible={panel !== null} triggerRef={panel === "sort" ? sortButton : filterButton} onClose={() => setPanel(null)}>
+        {optionSections.filter(section => panel === "sort" ? section.id === "sort" : section.id !== "sort").map(section => (
+          <View key={section.id}>
+            {panel === "filters" && <OrganizationText heading>{section.title}</OrganizationText>}
+            {section.options.map(option => <OrganizationOption key={option.id} label={option.title}
+              selected={section.selectedId === option.id} onPress={() => {
+                section.onSelect(option.id);
+                if (panel === "sort") setPanel(null);
+              }} />)}
+          </View>
+        ))}
+      </ActionPanel>
       </View>
     </>
   );

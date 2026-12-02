@@ -14,7 +14,7 @@ require.extensions[".ts"] = function compileTypeScript(module, filename) {
 
 const repoRoot = path.resolve(__dirname, "../../..");
 const read = (relativePath) => fs.readFileSync(path.join(repoRoot, relativePath), "utf8");
-const library = read("app/(tabs)/libreria.tsx");
+const library = read("app/(tabs)/biblioteca.tsx");
 const libraryView = read("src/core/libraryView.ts");
 const viewPreferences = read("src/core/viewPreferences.ts");
 const personalRating = read("src/core/personalRating.ts");

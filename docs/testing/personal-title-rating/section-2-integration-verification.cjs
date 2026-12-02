@@ -8,7 +8,7 @@ const read = (relativePath) => fs.readFileSync(path.join(root, relativePath), "u
 const grid = read("src/components/browsing/TitleGridCard.tsx");
 const badge = read("src/components/browsing/PersonalRatingBadge.tsx");
 const presentation = read("src/components/browsing/personalRatingPresentation.ts");
-const library = read("app/(tabs)/libreria.tsx");
+const library = read("app/(tabs)/biblioteca.tsx");
 const tags = read("app/(tabs)/etiquetas.tsx");
 const search = read("app/(tabs)/buscar.tsx");
 const collage = read("src/components/browsing/TagCollage.tsx");

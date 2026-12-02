@@ -57,7 +57,7 @@ Module._load=function(request,parent,isMain){
 global.__DEV__=true;process.env.EXPO_PUBLIC_MEDIA_REVIEW="1";
 const Root=require("../../../app/_layout.tsx").default;
 const Route=require("../../../app/dev/media-review.tsx").default;
-const Library=require("../../../app/(tabs)/libreria.tsx").default;
+const Library=require("../../../app/(tabs)/biblioteca.tsx").default;
 const Detail=require("../../../app/title/[id].tsx").default;
 async function main(){
   for(const development of [false,true])for(const flag of [undefined,"0","1"]){

@@ -2,15 +2,15 @@
 
 ### Requirement: los controles de Biblioteca se adaptan a web y móvil
 
-Biblioteca MUST ofrecer búsqueda local, chips de categoría, conteo y resumen de filtros activos, con controles independientes para orden, filtros y presentación. Un chip MUST editar la misma dimensión del mismo estado que su filtro equivalente. MUST conservar todas las opciones vigentes y permitir limpiar consulta y filtros sin alterar presentación ni orden.
+Biblioteca MUST ofrecer búsqueda local, chips de categoría, conteo y señales de los filtros activos, con controles independientes para orden, filtros y presentación. Los chips MUST ser el único control de clasificación. Filtros MUST mostrar solo Estado en un modal centrado con cierre superior, Atrás, Escape, pulsación exterior y scroll interno. Un estado activo MUST destacar Filtros. MUST conservar todas las opciones vigentes y permitir limpiar consulta y filtros sin alterar presentación ni orden.
 
 #### Scenario: Controles en Android y Web
 - **WHEN** se abre el control de orden, Filtros o la presentación
 - **THEN** cada control ofrece únicamente su categoría de ajustes, con opciones de orden desde Recientes cuando ese sea el valor activo, y con selector de presentación si hay más de dos vistas
 
-#### Scenario: Filtro compartido
-- **WHEN** se cambia una categoría por chip o panel
-- **THEN** el otro control y los resultados reflejan inmediatamente el mismo valor
+#### Scenario: Clasificación y estado independientes
+- **WHEN** se cambia una categoría por chip o un estado en el modal
+- **THEN** los resultados se actualizan inmediatamente y cada control señala su propio estado sin repetir la clasificación en texto
 
 #### Scenario: Búsqueda estrecha
 - **WHEN** se busca dentro de Biblioteca con fuente ampliada
@@ -47,6 +47,18 @@ Biblioteca MUST usar los accesos separados de su contrato de controles y aplicar
 - **WHEN** el usuario cambia la apariencia
 - **THEN** el contenido adopta el nuevo layout sin conservar posiciones o dimensiones inválidas
 - **AND** cualquier transición es breve y discreta
+
+### Requirement: Biblioteca identifica su entrada y resume la consulta activa
+
+La pestaña y el encabezado MUST usar «Biblioteca». Consulta, chips, Filtros y el selector de orden MUST indicar los criterios activos. Contador y Limpiar MUST ocupar una fila estable. Limpiar MUST preservar orden y apariencia. Biblioteca Web MUST ocultar la barra visual interna y admitir desplazamiento vertical por rueda, teclado, trackpad y gestos.
+
+#### Scenario: filtros activos
+- **WHEN** se cambia consulta o filtro
+- **THEN** el contador y la lista excluyen títulos ocultos, reflejan los resultados y conservan la geometría del comienzo del inventario
+
+#### Scenario: vacío, carga o fallo
+- **WHEN** no hay títulos, no coinciden con filtros o falla la lectura completa
+- **THEN** Biblioteca distingue esos estados, ofrece la acción pertinente y oculta el contador previo ante fallo completo
 
 ## ADDED Requirements
 

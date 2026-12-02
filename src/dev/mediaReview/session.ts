@@ -27,6 +27,8 @@ import type { ProviderMaterializationInput } from "../../providers/providerContr
 import { createManualContentWithDb, editManualContentWithDb, isManualContentEditableWithDb } from "../../storage/manualContentEntries";
 import type { ManualContentInput } from "../../core/manualContentEntry";
 import { fixtureInput, reviewFixtures, type ReviewFixture } from "./fixtures";
+import { newGranularUuid } from "../../core/granularTracking";
+import { listGranularUnits, saveGranularUnit, setGranularDecisions, setGranularEnabled } from "../../storage/granularRepo";
 
 export type ReviewDatabase = SchemaDatabase & SavedTitlesMutationDatabase & { closeAsync(): Promise<void> };
 const validName = (name: string) => /^media-review-[a-z0-9-]+\.db$/.test(name);
@@ -153,10 +155,21 @@ export async function createReviewSession(options: Readonly<{
     if (!result.progress) throw new Error("TEST no produjo informe de progreso.");
     return { importedAt: new Date().toISOString(), result: result.progress };
   };
+  const seedResumeMarks = async (itemId: string) => {
+    requireOpen();
+    const page = await listGranularUnits(itemId, 10, null, sourceDb);
+    if (page.rows.length) return;
+    await setGranularEnabled(itemId, page.revision, true, sourceDb);
+    const enabled = await listGranularUnits(itemId, 10, null, sourceDb);
+    const unitId = await saveGranularUnit({ ownerId: itemId, id: newGranularUuid(),
+      coordinate: { mode: "chapter", chapter: "2.5" }, groupId: null, label: null }, enabled.revision, sourceDb);
+    const current = await listGranularUnits(itemId, 10, null, sourceDb);
+    await setGranularDecisions(itemId, current.revision, [{ unitId, marked: true, expectedRevision: null, consumedOn: null }], sourceDb, 120);
+  };
   return { identity, names: Object.freeze({ primary: primaryName, restore: restoreName }),
     exportProgressTest, prepareProgressReviewTest,
     applyProgressTest: (candidate: Parameters<typeof applyProgressImportConflict>[0]) => applyProgressImportConflict(candidate, restoreDb),
-    source, restored, themePersistence, save, seed, exportTest, importTest, close, reset };
+    source, restored, themePersistence, save, seed, seedResumeMarks, exportTest, importTest, close, reset };
 }
 
 export type ReviewSession = Awaited<ReturnType<typeof createReviewSession>>;

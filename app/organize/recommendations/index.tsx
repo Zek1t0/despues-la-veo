@@ -16,7 +16,7 @@ export default function RecommendationInboxScreen(){
   const [status,setStatus]=useState<RecommendationStatus>("pending"),[creating,setCreating]=useState(false),[focused,setFocused]=useState<string|null>(null);
   const open=(id:string)=>router.push({pathname:"/organize/recommendations/[id]",params:{id}});
   const entries=snapshot?.recommendations.filter(v=>v.status===status)??[];
-  return <OrganizationPage title="Bandeja de recomendaciones"><OrganizationError error={error} retry={()=>void refresh()}/>
+  return <OrganizationPage title="Recomendaciones"><OrganizationError error={error} retry={()=>void refresh()}/>
     {!snapshot?<OrganizationText>{error?"No se pudo cargar la bandeja.":"Cargando recomendaciones…"}</OrganizationText>:<>
       <OrganizationButton label="Nueva recomendación" icon="add" disabled={busy||creating} onPress={()=>setCreating(true)}/>
       {creating&&<RecommendationForm others={snapshot.recommendations} busy={busy} run={run} review={open} done={id=>{setCreating(false);if(id)open(id);}}/>}

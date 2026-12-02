@@ -606,7 +606,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   if(visibilityUnknown||(!loading&&blocked))return <>
     {!bindings&&<Stack.Screen options={{title:"Contenido oculto",headerRight:()=>null}}/>}
     <SensitiveContentNotice pending={visibilityUnknown} error={visibilityUnknown?mediaError:null} onReveal={()=>setRevealed(accessKey)} onBack={()=>{
-      if(router.canGoBack?.()===false){if(router.replace)router.replace("/(tabs)/libreria");else router.push("/(tabs)/libreria");}
+      if(router.canGoBack?.()===false){if(router.replace)router.replace("/(tabs)/biblioteca");else router.push("/(tabs)/biblioteca");}
       else router.back();
     }} onRetry={retryMedia}/>
   </>;

@@ -15,24 +15,32 @@ export function publishLibraryInvalidation(ids: readonly string[]): void {
 
 /** Coalesces requests, closes the read/subscribe race, and ignores late/unmounted results. */
 export function observeLibraryProjection<T>(read: () => Promise<T>, apply: (value: T) => void,
-  affected: (ids: readonly string[]) => boolean = () => true, onError: (error: unknown) => void = () => {}, loadImmediately = false): () => void {
-  let active = true, reading = false, dirty = false;
+  affected: (ids: readonly string[]) => boolean = () => true, onError: (error: unknown) => void = () => {}, loadImmediately = false
+): (() => void) & { refresh: () => Promise<void> } {
+  let active = true, dirty = false;
+  let pending: Promise<void> | undefined;
   let relevantRevision = revision;
-  async function refresh() {
-    if (!active) return;
-    if (reading) { dirty = true; return; }
-    reading = true;
-    try {
-      do {
-        dirty = false;
-        const before = relevantRevision;
-        const value = await read();
-        if (!active) return;
-        if (before !== relevantRevision) { dirty = true; continue; }
-        apply(value);
-      } while (dirty && active);
-    } catch (error) { if (active) onError(error); }
-    finally { reading = false; }
+  function refresh(): Promise<void> {
+    if (!active) return Promise.resolve();
+    if (pending) { dirty = true; return pending; }
+    pending = Promise.resolve().then(async () => {
+      try {
+        do {
+          if (!active) return;
+          dirty = false;
+          const before = relevantRevision;
+          try {
+            const value = await read();
+            if (active && before === relevantRevision) apply(value);
+          } catch (error) {
+            if (active && before === relevantRevision) onError(error);
+          }
+        } while (dirty && active);
+      } finally {
+        pending = undefined;
+      }
+    });
+    return pending;
   }
   // Subscription is synchronous; focus provides the initial consistent snapshot.
   // Only relevant revisions can obsolete a read in flight.
@@ -40,5 +48,5 @@ export function observeLibraryProjection<T>(read: () => Promise<T>, apply: (valu
     if (affected(change.ids)) { relevantRevision = change.revision; void refresh(); }
   });
   if (loadImmediately) void refresh();
-  return () => { active = false; unsubscribe(); };
+  return Object.assign(() => { active = false; unsubscribe(); }, { refresh });
 }

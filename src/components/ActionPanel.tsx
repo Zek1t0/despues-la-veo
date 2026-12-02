@@ -12,6 +12,7 @@ type ActionPanelProps = React.PropsWithChildren<{
   triggerRef: React.RefObject<View | null>;
   busy?: boolean;
   canClose?: () => boolean;
+  centered?: boolean;
 }>;
 
 function focusControl(control: View | null) {
@@ -28,7 +29,7 @@ function closePanel(onClose: () => void, restoreFocus: () => void) {
   if (Platform.OS === "android") restoreFocus();
 }
 
-export function ActionPanel({ title, visible, onClose, triggerRef, children, busy = false, canClose }: ActionPanelProps) {
+export function ActionPanel({ title, visible, onClose, triggerRef, children, busy = false, canClose, centered = false }: ActionPanelProps) {
   const { theme } = useAppTheme();
   const closeRef = useRef<View>(null);
   const openedFrom = useRef<View | null>(null);
@@ -49,15 +50,22 @@ export function ActionPanel({ title, visible, onClose, triggerRef, children, bus
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
       <Pressable accessible={false} focusable={false} importantForAccessibility="no"
         onPress={close} style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.structural.modalBackdrop }]} />
-      <SafeAreaView pointerEvents="box-none" style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: space.sm }}>
+      <SafeAreaView pointerEvents="box-none" testID={centered ? "centered-panel-safe-area" : undefined}
+        style={{ flex: 1, justifyContent: centered ? "center" : "flex-end", paddingHorizontal: space.sm }}>
         <View role="dialog" accessibilityLabel={title} accessibilityViewIsModal accessibilityState={{ busy }}
           onAccessibilityEscape={close}
           style={{ width: "100%", maxWidth: 480, maxHeight: "90%", alignSelf: "center",
-            backgroundColor: theme.global.surface, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel }}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-            <OrganizationText heading prominent>{title}</OrganizationText>
+            backgroundColor: theme.global.surface, borderTopLeftRadius: radius.panel, borderTopRightRadius: radius.panel,
+            borderBottomLeftRadius: centered ? radius.panel : 0, borderBottomRightRadius: centered ? radius.panel : 0 }}>
+          {centered && <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm, padding: space.lg }}>
+            <View style={{ flex: 1, minWidth: 0 }}><OrganizationText heading prominent>{title}</OrganizationText></View>
+            <OrganizationButton buttonRef={closeRef} label={`Cerrar ${title}`} icon="close" iconOnly variant="quiet" disabled={busy} onPress={close} />
+          </View>}
+          <ScrollView keyboardShouldPersistTaps="handled" style={centered ? { flexGrow: 0, flexShrink: 1 } : undefined}
+            contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.lg, paddingTop: centered ? 0 : space.lg, gap: space.md }}>
+            {!centered && <OrganizationText heading prominent>{title}</OrganizationText>}
             {children}
-            <OrganizationButton buttonRef={closeRef} label="Cerrar" accessibilityLabel={`Cerrar ${title}`} variant="quiet" disabled={busy} onPress={close} />
+            {!centered && <OrganizationButton buttonRef={closeRef} label="Cerrar" accessibilityLabel={`Cerrar ${title}`} variant="quiet" disabled={busy} onPress={close} />}
           </ScrollView>
         </View>
       </SafeAreaView>

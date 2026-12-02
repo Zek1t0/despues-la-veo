@@ -16,10 +16,10 @@ export default function OrganizeScreen() {
       <View style={{ flex: 1, minWidth: 0, gap: space.xs }}><OrganizationText heading>Colecciones</OrganizationText><OrganizationText muted>Agrupá tus títulos guardados en listas personales.</OrganizationText></View>
       <Ionicons name="chevron-forward" size={20} color={theme.global.textSecondary} accessible={false} />
     </Pressable>
-    <Pressable accessibilityRole="button" accessibilityLabel="Bandeja de recomendaciones" focusable onPress={()=>router.push("/organize/recommendations")}
+    <Pressable accessibilityRole="button" accessibilityLabel="Recomendaciones" focusable onPress={()=>router.push("/organize/recommendations")}
       style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.lg,padding:space.lg,borderRadius:radius.card,borderWidth:1,borderColor:theme.global.border,backgroundColor:theme.global.surface,opacity:pressed ? 0.8 : 1})}>
       <View style={iconStyle}><Ionicons name="file-tray-outline" size={25} color={theme.global.textPrimary} accessible={false}/></View>
-      <View style={{flex:1,minWidth:0,gap:space.xs}}><OrganizationText heading>Bandeja de recomendaciones</OrganizationText><OrganizationText muted>Guardá sugerencias con su contexto y decidí después qué incorporar a Biblioteca.</OrganizationText></View>
+      <View style={{flex:1,minWidth:0,gap:space.xs}}><OrganizationText heading>Recomendaciones</OrganizationText><OrganizationText muted>Guardá sugerencias con su contexto y decidí después qué incorporar a Biblioteca.</OrganizationText></View>
       <Ionicons name="chevron-forward" size={20} color={theme.global.textSecondary} accessible={false}/>
     </Pressable>
   </OrganizationPage>;

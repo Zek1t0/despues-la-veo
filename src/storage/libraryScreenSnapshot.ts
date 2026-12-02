@@ -1,4 +1,4 @@
-import { listGranularCountsWithDb } from "./granularPresentationRepo";
+import { listGranularLibraryProgressWithDb } from "./granularPresentationRepo";
 import type { SavedTitleWithProviderReferences } from "../core/savedTitle";
 import { LIBRARY_PIN_CONTEXT, type TitlePin } from "../core/contextualPin";
 import { initDb } from "./db";
@@ -12,6 +12,7 @@ export type LibraryScreenSnapshot = {
   items: SavedTitleWithProviderReferences[];
   pins: TitlePin[];
   granularCounts?: Record<string, number>; progressById: Record<string, PersonalProgress> | null;
+  granularUpdatedAt?: Record<string, number>;
   progressReadError: unknown | null;
 };
 
@@ -24,11 +25,14 @@ export async function getLibraryScreenSnapshot(
     await db.withTransactionAsync(async () => {
       const items = await listSavedTitlesWithDb(db);
       const pins = await listTitlePinsForContextWithDb(db, LIBRARY_PIN_CONTEXT);
-      let granularCounts: Record<string, number> | undefined;
+      const ids = items.map(item => item.id);
+      let granular: Awaited<ReturnType<typeof listGranularLibraryProgressWithDb>> | undefined;
       let progressById: Record<string, PersonalProgress> | null = null, progressReadError: unknown | null = null;
-      try { const ids = items.map(item=>item.id); progressById = await listPersonalProgressWithDb(db, ids); granularCounts = await listGranularCountsWithDb(db, ids); }
-      catch (error) { progressReadError = error; }
-      snapshot = { items, pins, granularCounts, progressById, progressReadError };
+      try { progressById = await listPersonalProgressWithDb(db, ids); }
+      catch (error) { progressReadError = error ?? new Error("No se pudo leer el cursor."); }
+      try { granular = await listGranularLibraryProgressWithDb(db, ids); }
+      catch (error) { progressReadError ??= error ?? new Error("No se pudieron leer las marcas."); }
+      snapshot = { items, pins, granularCounts: granular?.counts, granularUpdatedAt: granular?.updatedAt, progressById, progressReadError };
     });
     return snapshot;
   });

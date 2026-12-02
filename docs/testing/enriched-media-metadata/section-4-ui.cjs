@@ -109,7 +109,7 @@ const stopHost=h=>h.slots.forEach(slot=>slot?.cleanup?.());
  nodes(settings.tree).find(n=>n.props.accessibilityLabel==='Subir en').props.onPress();await settings.flush();
  await nodes(settings.tree).find(n=>n.props.accessibilityLabel==='Guardar idiomas').props.onPress();await settings.flush();assert.deepEqual(languageWrites.at(-1),['en','es','ja-Latn']);
  nodes(settings.tree).find(n=>n.type==='TextInput').props.onChangeText('en');await settings.flush();nodes(settings.tree).find(n=>n.props.accessibilityLabel==='Agregar idioma').props.onPress();await settings.flush();assert.ok(nodes(settings.tree).some(n=>n.props.accessibilityRole==='alert'));stopHost(settings);
- const LibraryScreen=require('../../../app/(tabs)/libreria.tsx').default;
+ const LibraryScreen=require('../../../app/(tabs)/biblioteca.tsx').default;
  const raw={...base,...projectMediaMetadata(state),metadataState:state};let written;
  const navigation=[], writes=[], pins=[], deletions=[];
  preference={...preference,value:{...preference.value,languages:['en']},updatedAt:40};

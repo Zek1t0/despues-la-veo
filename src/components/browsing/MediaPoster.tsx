@@ -3,17 +3,18 @@ import { Image, PixelRatio, Platform, StyleSheet, View, type StyleProp, type Vie
 import type { EnrichedMediaMetadata } from "../../core/enrichedMediaMetadata";
 import { admittedImageUrl, selectImageVariant, type ImageContext, type ImageDestinationEvidence } from "../../core/mediaImagePresentation";
 import { imagePolicy } from "./imageRuntime";
-import { DetailPoster } from "./DetailPoster";
+import { DetailPoster, type ReviewArtwork } from "./DetailPoster";
 
 export type MediaPosterProps = {
   /** Trusted adapter evidence only; never read from backup fields. */
   destinationEvidence?: Readonly<Record<string, ImageDestinationEvidence>>;
   identity: string; imageProvider: string | null; metadata?: EnrichedMediaMetadata;
   cacheOnly?: boolean;
+  reviewArtwork?: ReviewArtwork;
   posterUrl?: string | null; context?: ImageContext; style: StyleProp<ViewStyle & ImageStyle>;
 };
 /** Presentation only. Persistence projection and historical TMDB fallback stay intact. */
-export function MediaPoster({ identity, imageProvider, metadata, posterUrl, context = "detail", style, destinationEvidence = {}, cacheOnly }: MediaPosterProps) {
+export function MediaPoster({ identity, imageProvider, metadata, posterUrl, context = "detail", style, destinationEvidence = {}, cacheOnly, reviewArtwork }: MediaPosterProps) {
   const [width, setWidth] = useState<number | undefined>();
   const [cached, setCached] = useState<{ request: string; url: string | null }>();
   const policy = imagePolicy(imageProvider);
@@ -50,7 +51,7 @@ export function MediaPoster({ identity, imageProvider, metadata, posterUrl, cont
     : selected ?? historical;
   return <View style={[style, styles.container]} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
     <DetailPoster identity={`${identity}:${imageProvider}:${metadata?.provenance.reference.resourceNamespace}:${metadata?.provenance.reference.externalId}`} imageProvider={imageProvider} posterUrl={imageUrl}
-      style={StyleSheet.absoluteFillObject} resizeMode="contain" cacheOnly={cacheOnly} />
+      style={StyleSheet.absoluteFillObject} resizeMode="contain" cacheOnly={cacheOnly} reviewArtwork={reviewArtwork} />
   </View>;
 }
 const styles = StyleSheet.create({ container: { overflow: "hidden" } });

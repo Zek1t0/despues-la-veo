@@ -7,7 +7,7 @@ La aceptación física de Android mostró que la navegación, las fichas y el se
 - Adoptar la base lavanda V2, componentes semánticos compartidos e insets coherentes en Android y Web.
 - Mantener Biblioteca como entrada con Retomar y tres destinos en la barra. Dar acceso a Ajustes y organización desde Biblioteca.
 - Reorganizar Biblioteca, fichas locales y remotas, y seguimiento granular. Separar orden, filtrado y presentación, y reducir los controles permanentes.
-- Limitar Buscar, Actividad, Colecciones, Etiquetas, Inbox y Ajustes a integración. El selector local, los backups y la resolución de recomendaciones conservan sus flujos. Sus rediseños completos y los cambios de proveedores quedan fuera del alcance.
+- Limitar Buscar, Actividad, Colecciones, Etiquetas, Recomendaciones y Ajustes a integración. El selector local, los backups y la resolución de recomendaciones conservan sus flujos. Sus rediseños completos y los cambios de proveedores quedan fuera del alcance.
 
 ## Capabilities
 

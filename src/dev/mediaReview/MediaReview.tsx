@@ -3,7 +3,7 @@ import { ProgressImportReview, type ProgressReviewReport } from "../../component
 import { exportProgressReport } from "../../components/progress/exportProgressReport";
 import React, { useEffect, useMemo, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import LibraryScreen, { type LibraryScreenServices } from "../../../app/(tabs)/libreria";
+import LibraryScreen, { type LibraryScreenServices } from "../../../app/(tabs)/biblioteca";
 import TitleDetailScreen, { type TitleDetailServices } from "../../../app/title/[id]";
 import { TitleGridCard } from "../../components/browsing/TitleGridCard";
 import { useAppTheme } from "../../theme/AppThemeProvider";
@@ -19,7 +19,7 @@ import { createReviewKitsuClient } from "./kitsuFixture";
 
 function useReviewFocusEffect(effect: () => void | (() => void)) { useEffect(effect, [effect]); }
 
-export function MediaReview({ session, onReset, onOpenS1 }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void }) {
+export function MediaReview({ session, onReset, onOpenS1, onOpenS2 }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void }) {
   const { theme, setScheme } = useAppTheme();
   const [page, setPage] = useState<"discover" | "remote" | "library" | "local" | "manual" | "anime-search" | "anime-detail" | "art">("discover");
   const [animeId, setAnimeId] = useState("1");
@@ -51,6 +51,10 @@ export function MediaReview({ session, onReset, onOpenS1 }: { session: ReviewSes
   const router = useMemo(() => ({
     back: navigation.back,
     push: (route: Parameters<ReturnType<LibraryScreenServices["useRouter"]>["push"]>[0]) => {
+      if (typeof route === "string") {
+        setMessage(`Destino TEST · ${route}`);
+        return;
+      }
       if (typeof route !== "object" || !("params" in route) || typeof route.params?.id !== "string") {
         throw new Error("La revisión no navega a rutas productivas.");
       }
@@ -101,6 +105,7 @@ export function MediaReview({ session, onReset, onOpenS1 }: { session: ReviewSes
     <View style={{ padding: 12, gap: 4, borderBottomWidth: 2, borderColor: theme.global.accent }}>
       <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 18 }}>TEST · revisión de medios · DBs aisladas</Text>
       {onOpenS1 && button("Abrir galería S1 TEST", onOpenS1)}
+      {onOpenS2 && button("Abrir Biblioteca S2 TEST", onOpenS2)}
     </View>
     <ScrollView style={{ height: 240, maxHeight: 240, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ padding: 12, gap: 4 }}>
       <Text selectable style={{ color: theme.global.textSecondary }}>Origen: {session.names.primary}</Text>

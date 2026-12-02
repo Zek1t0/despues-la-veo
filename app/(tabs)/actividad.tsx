@@ -55,7 +55,7 @@ export function UpdatesScreen({service:injected}:{service?:LibraryUpdatesService
  const action=(label:string,onPress:()=>void,selected=false)=><Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{selected}} onPress={onPress} style={{minHeight:44,padding:10,borderRadius:10,borderWidth:1,borderColor:theme.global.border,backgroundColor:selected?theme.global.surfaceSecondary:theme.global.background}}><Text style={{color:theme.global.textPrimary,fontWeight:"700"}}>{label}</Text></Pressable>;
  return <FlatList style={{flex:1,backgroundColor:theme.global.background}} contentContainerStyle={{padding:16,paddingBottom:16+insets.bottom,gap:12,maxWidth:900,width:"100%",alignSelf:"center"}}
   data={activityRows(entries)} keyExtractor={row=>row.key} initialNumToRender={12} maxToRenderPerBatch={12} windowSize={5}
-  ListHeaderComponent={<View style={{gap:14}}><Text accessibilityRole="header" style={{color:theme.global.textPrimary,fontSize:22,fontWeight:"800"}}>Actualizaciones</Text>
+  ListHeaderComponent={<View style={{gap:14}}><Text accessibilityRole="header" style={{color:theme.global.textPrimary,fontSize:22,fontWeight:"800"}}>Actividad</Text>
     <LibraryRunHeader available={!!service} run={run} completedAt={completedAt} error={error} onStart={start} onCancel={()=>service?.cancel()} onRetry={()=>{if(service)read.current?.();else setRetry(value=>value+1);}} />
     {!service&&<Text style={{color:theme.global.textSecondary}}>Abriendo historial local…</Text>}
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{([['all','Todos'],['metadata','Metadata'],['personal','Mi actividad']] as const).map(([value,label])=><View key={value}>{action(label,()=>setFilter(value),filter===value)}</View>)}</View>

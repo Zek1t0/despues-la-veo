@@ -29,7 +29,7 @@ assert.equal(visiblePersonalRating(100), "10.0/10");
 assert.equal(visiblePersonalRating(10), "1.0/10");
 assert.equal(visiblePersonalRating(null), null);
 
-const library = read("app/(tabs)/libreria.tsx");
+const library = read("app/(tabs)/biblioteca.tsx");
 const tags = read("app/(tabs)/etiquetas.tsx");
 assert.match(read("src/components/browsing/savedTitleAccessibility.ts"), /getPersonalRatingPresentation/);
 const grid = read("src/components/browsing/TitleGridCard.tsx");

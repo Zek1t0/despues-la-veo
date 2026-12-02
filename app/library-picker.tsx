@@ -225,7 +225,7 @@ export default function LibraryPickerScreen() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: space.md }}>
         <PickerAction label="" accessibilityLabel="Volver" icon="arrow-back" onPress={() => {
           if (router.canGoBack()) router.back();
-          else router.replace("/(tabs)/libreria");
+          else router.replace("/(tabs)/biblioteca");
         }} />
         <View style={{ flex: 1, gap: space.xs }}>
           <Text accessibilityRole="header" style={[type.heading, { color: theme.global.textPrimary }]}>¿Qué veo hoy?</Text>

@@ -88,3 +88,19 @@ export async function listGranularCountsWithDb(db: Pick<ProgressWriteDb,"getAllA
   }
   return Object.fromEntries(pairs);
 }
+
+export async function listGranularLibraryProgressWithDb(db: Pick<ProgressWriteDb, "getAllAsync">, ids: readonly string[]) {
+  const counts: Record<string, number> = Object.create(null);
+  const updatedAt: Record<string, number> = Object.create(null);
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const batch = ids.slice(offset, offset + 400);
+    const rows = await db.getAllAsync<{ owner_id: string; marked: number; updated_at: number }>(
+      `SELECT owner_id, SUM(marked) AS marked, MAX(updated_at) AS updated_at FROM granular_decisions
+        WHERE owner_id IN (${batch.map(() => "?").join(",")}) GROUP BY owner_id`, ...batch);
+    for (const row of rows) {
+      if (row.marked > 0) counts[row.owner_id] = row.marked;
+      updatedAt[row.owner_id] = row.updated_at;
+    }
+  }
+  return { counts, updatedAt };
+}

@@ -61,7 +61,7 @@ try {
   const cell=nodes(collage).find(n=>n.type?.name==="CollageCell");
   exercise(p=>cell.type({...cell.props,item:{id:p.identity,posterUrl:p.posterUrl}}),{});
   const next=host(()=>TagCollage({items:[{id:"B",posterUrl:a}]})).render();assert.notEqual(cell.props.key,nodes(next).find(n=>n.type?.name==="CollageCell").props.key,"collage remount identity");
-  for(const file of ["app/(tabs)/buscar.tsx","app/(tabs)/libreria.tsx"]) {
+  for(const file of ["app/(tabs)/buscar.tsx","app/(tabs)/biblioteca.tsx"]) {
     const source=fs.readFileSync(file,"utf8");assert.match(source,/<DetailPoster identity=/);assert.match(source,/keyExtractor=/);assert.match(source,/<TitleGridCard\s+identity=/);
   }
   for(const file of ["app/title/[id].tsx","app/mangaupdates/series/[id].tsx"]) {

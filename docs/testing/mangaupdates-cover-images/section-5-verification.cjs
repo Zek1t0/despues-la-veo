@@ -119,7 +119,7 @@ Module._load = function(name, parent, main) {
 };
 
 const { SearchScreen } = require('../../../app/(tabs)/buscar.tsx');
-const Library = require('../../../app/(tabs)/libreria.tsx').default;
+const Library = require('../../../app/(tabs)/biblioteca.tsx').default;
 const Local = require('../../../app/title/[id].tsx').default;
 const Remote = require('../../../app/mangaupdates/series/[id].tsx').default;
 const { TagCollage } = require('../../../src/components/browsing/TagCollage.tsx');

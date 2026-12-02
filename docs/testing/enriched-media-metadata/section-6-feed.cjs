@@ -56,7 +56,7 @@ Module._load=function(request,parent,isMain){
 
 let preferenceListener,appStateListener;const inheritedLoad=Module._load;
 Module._load=function(r,p,m){if(r==='react-native')return {...inheritedLoad.call(this,r,p,m),AppState:{addEventListener:(name,fn)=>{appStateListener=fn;return {remove:()=>appStateListener=null}}}};if(r.endsWith('mediaPreferencesRepo'))return {...inheritedLoad.call(this,r,p,m),subscribeMediaPreferences:fn=>{preferenceListener=fn;return()=>{preferenceListener=null;}}};return inheritedLoad.call(this,r,p,m);};
-const {UpdatesScreen}=require('../../../app/(tabs)/actualizaciones.tsx');const {activityRows,activityDay,activityDescription}=require('../../../src/core/libraryActivityPresentation.ts');
+const {UpdatesScreen}=require('../../../app/(tabs)/actividad.tsx');const {activityRows,activityDay,activityDescription}=require('../../../src/core/libraryActivityPresentation.ts');
 (async()=>{let listener,reads=0,starts=0,deleted=false,fail=false;const calls=[];
 const reference={provider:'tmdb',resourceNamespace:'movie',externalId:'1'},value=item('audiovisual',null,'movie',[reference]);
 const {initialMetadataState}=require('../../../src/core/mediaMetadataState.ts');

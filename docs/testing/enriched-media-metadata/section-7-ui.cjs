@@ -65,7 +65,7 @@ Module._load=function(r,p,m){
 };
 const {initialMetadataState}=require('../../../src/core/mediaMetadataState.ts');const {publishLibraryInvalidation}=require('../../../src/storage/libraryInvalidation.ts');
 const {SensitiveContentNotice}=require('../../../src/components/browsing/SensitiveContentNotice.tsx');const {MediaPoster}=require('../../../src/components/browsing/MediaPoster.tsx');
-const Detail=require('../../../app/title/[id].tsx').default,Library=require('../../../app/(tabs)/libreria.tsx').default,Tags=require('../../../app/(tabs)/etiquetas.tsx').default;
+const Detail=require('../../../app/title/[id].tsx').default,Library=require('../../../app/(tabs)/biblioteca.tsx').default,Tags=require('../../../app/(tabs)/etiquetas.tsx').default;
 const {SearchScreen}=require('../../../app/(tabs)/buscar.tsx');const Settings=require('../../../app/settings/sensitive-content.tsx').default;
 const stop=h=>h.slots.forEach(slot=>slot?.cleanup?.());const list=h=>nodes(h.tree).find(n=>n.type==='FlatList');const notice=h=>nodes(h.tree).find(n=>n.type===SensitiveContentNotice);
 const noArt=h=>{assert.ok(!nodes(h.tree).some(n=>n.type===MediaPoster||n.type?.name==='MediaBanner'||n.type?.name==='SavedMetadataRefresh'));assert.ok(!JSON.stringify(h.tree).includes('original.jpg'));};
@@ -89,7 +89,7 @@ const notes=()=>nodes(h.tree).find(n=>n.type==='TextInput'&&n.props.placeholder=
 const current=h.item,tmdb={provider:'tmdb',resourceNamespace:'movie',externalId:'2'};h.item={...current,providerReferences:[...current.providerReferences,tmdb],metadataState:{...current.metadataState,selection:{reference:tmdb,updatedAt:2}}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(!notice(h));
 h.item={...h.item,metadataState:{...h.item.metadataState,selection:{reference:current.providerReferences[0],updatedAt:3}}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(notice(h));noArt(h);notice(h).props.onReveal();await h.flush();h.item={...h.item,metadataState:{...h.item.metadataState,documents:h.item.metadataState.documents.map(d=>({...d,changedAt:4}))}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(notice(h));noArt(h);
 notice(h).props.onBack();assert.equal(h.navigation.at(-1),'back');notice(h).props.onReveal();await h.flush();h.item=make('9',true);h.dirty=true;h.render();noArt(h);await h.flush();assert.ok(notice(h));noArt(h);stop(h);
-const reopened=host(()=>Detail(),raw[0]);await reopened.flush();assert.ok(notice(reopened));noArt(reopened);canGoBack=false;notice(reopened).props.onBack();assert.equal(reopened.navigation.at(-1),'/(tabs)/libreria');canGoBack=true;stop(reopened);
+const reopened=host(()=>Detail(),raw[0]);await reopened.flush();assert.ok(notice(reopened));noArt(reopened);canGoBack=false;notice(reopened).props.onBack();assert.equal(reopened.navigation.at(-1),'/(tabs)/biblioteca');canGoBack=true;stop(reopened);
 // Exercise the real local route across formats. Each sibling key must be stable per title and distinct from the other.
 publish(false);
 for(const [id,medium,family,format] of [['film','audiovisual',null,'movie'],['series','audiovisual',null,'tv'],['anime','audiovisual','anime','tv'],['manga','comic','manga','webtoon']]){

@@ -53,7 +53,7 @@ Module._load=function(request,parent,isMain){
 
 
 
-const {UpdatesScreen}=require('../../../app/(tabs)/actualizaciones.tsx');const {LibraryRunHeader}=require('../../../src/components/browsing/LibraryRunHeader.tsx');
+const {UpdatesScreen}=require('../../../app/(tabs)/actividad.tsx');const {LibraryRunHeader}=require('../../../src/components/browsing/LibraryRunHeader.tsx');
 (async()=>{let listener=null,starts=0,cancels=0,statusReads=0,resolve;let last=null;const counters={total:150,processed:150,changed:0,unchanged:0,skipped:0,failed:150,cancelled:0,pending:0,omissions:{}};
 const service={page:async()=>({events:[]}),subscribeFeed:()=>()=>{},item:async()=>null,status:async()=>{statusReads++;return {latest:last,completedAt:1000}},subscribeRun:fn=>{listener=fn;return()=>listener=null},start:()=>{starts++;last={id:'run',startedAt:2000,finishedAt:null,state:'running',counters:{...counters,processed:0,failed:0,pending:150},errors:[]};return {getSnapshot:()=>last,done:new Promise(r=>resolve=r)};},cancel:()=>cancels++};
 const h=host(()=>UpdatesScreen({service}),{});await h.flush();assert.equal(starts,0);const header=()=>nodes(h.tree).find(n=>n.type===LibraryRunHeader);assert.equal(header().props.completedAt,1000);header().props.onStart();header().props.onStart();await h.flush();assert.equal(starts,1);assert.equal(header().props.run.state,'running');header().props.onCancel();assert.equal(cancels,1);

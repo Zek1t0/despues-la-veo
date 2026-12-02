@@ -6,12 +6,14 @@ import { createReviewSession, type ReviewSession } from "./session";
 import { mediaReviewEnabled } from "./mode";
 import { MediaReview } from "./MediaReview";
 import { S1Gallery } from "./S1Gallery";
+import { S2LibraryReview } from "./S2LibraryReview";
 
-export default function ReviewRoot({children, initialGallery = false}:React.PropsWithChildren<{ initialGallery?: boolean }>) {
+export default function ReviewRoot({children, initialGallery = false, initialLibrary = false}:React.PropsWithChildren<{ initialGallery?: boolean; initialLibrary?: boolean }>) {
   const [session, setSession] = useState<ReviewSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [gallery, setGallery] = useState(initialGallery);
+  const [library, setLibrary] = useState(initialLibrary);
   useEffect(() => {
     if (!mediaReviewEnabled()) return;
     let active = true, opened: ReviewSession | null = null;
@@ -26,7 +28,9 @@ export default function ReviewRoot({children, initialGallery = false}:React.Prop
   if (!session) return <View><Text>TEST: abriendo dos bases aisladas…</Text></View>;
   return <SafeAreaProvider>
     <AppThemeProvider persistence={session.themePersistence} fallback={<Text>TEST: tema aislado…</Text>}>
-      {children ?? (gallery ? <S1Gallery onBack={() => setGallery(false)} /> : <MediaReview session={session} onOpenS1={() => setGallery(true)} onReset={async () => {
+      {children ?? (gallery ? <S1Gallery onBack={() => setGallery(false)} /> : library
+        ? <S2LibraryReview session={session} onBack={() => setLibrary(false)} />
+        : <MediaReview session={session} onOpenS1={() => setGallery(true)} onOpenS2={() => setLibrary(true)} onReset={async () => {
         await session.reset(); setSession(null); setRevision(value => value + 1);
       }} />)}
     </AppThemeProvider>
