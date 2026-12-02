@@ -23,7 +23,7 @@
 - [x] 4.1 Agrupar Información editorial y ajustar margen seguro de proveedores. Integrar selector de alcance, filtros, menú y presentaciones virtualizadas. Probar listas de 12, 100, 1.000 y 5.000 unidades, huecos, capítulos decimales, lector y foco.
 - [x] 4.2 Conservar el marcado individual vigente e integrar la barra contextual de selección explícita y el acceso Calificar al editor existente. Verificar futuro, fechas opcionales, doble pulsación, revisión obsoleta, 501 IDs, fallo en segunda partición y exclusiones del preset.
 - [x] 4.3 Integrar acciones manuales y actualización explícita de guía. Probar rangos de 200, coincidencias, retiro/reactivación y cobertura acreditada, parcial, manual, obsoleta y sin inventario. Verificar vencimiento al cruzar las siete jornadas y reevaluación local en primer plano.
-- [ ] 4.4 Presentar capturas S4 de ambas vistas, fechas, selección y confirmaciones. Registrar revisión externa y obtener aprobación antes de cerrar S4.
+- [x] 4.4 Presentar capturas S4 de ambas vistas, fechas, selección y confirmaciones. Registrar revisión externa y obtener aprobación antes de cerrar S4.
 
 ## 5. S5 · Regresión y aceptación
 
