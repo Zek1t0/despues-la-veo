@@ -11,13 +11,15 @@ let active;
 const react={createElement:(type,props,...children)=>({type,props:{...props,children}}),
  useState(initial){const h=active,i=h.cursor++;if(!(i in h.slots))h.slots[i]=typeof initial==='function'?initial():initial;return[h.slots[i],v=>{h.slots[i]=typeof v==='function'?v(h.slots[i]):v;h.dirty=true}]},
  useRef(initial){const h=active,i=h.cursor++;return h.slots[i]??={current:initial}},
- useEffect(effect,deps){const h=active,i=h.cursor++,old=h.slots[i];if(!old||deps.some((d,n)=>!Object.is(d,old.deps[n]))){h.slots[i]={deps};h.effects.push(effect)}}};
+ useEffect(effect,deps){const h=active,i=h.cursor++,old=h.slots[i];if(!old||deps.some((d,n)=>!Object.is(d,old.deps[n]))){const slot={deps};h.slots[i]=slot;h.effects.push(()=>{old?.cleanup?.();slot.cleanup=effect()})}}};
 const theme={global:{textPrimary:'#eee',textSecondary:'#bbb',surface:'#111',border:'#444',accent:'#a0f',surfaceSecondary:'#222'},semantic:{dangerText:'#f99'},structural:{}};
 const Button=()=>null,Input=()=>null;
+const platform={OS:"web"};
+const backListeners=new Set();
 let organizationState,dimensions={width:320,fontScale:1};
 const load=Module._load;Module._load=function(request,parent,main){
  if(request==='react')return react;
- if(request==='react-native')return {Text:'Text',View:'View',Pressable:'Pressable',Platform:{OS:'web'},useWindowDimensions:()=>dimensions,StyleSheet:{create:x=>x,absoluteFillObject:{}}};
+ if(request==='react-native')return {Text:'Text',View:'View',Pressable:'Pressable',Platform:platform,BackHandler:{addEventListener:(_event,listener)=>{backListeners.add(listener);return {remove:()=>backListeners.delete(listener)}}},useWindowDimensions:()=>dimensions,StyleSheet:{create:x=>x,absoluteFillObject:{}}};
  if(request==='@expo/vector-icons')return{Ionicons:'Icon'};
  if(request==='expo-router')return{useLocalSearchParams:()=>({id:'TEST-collection'}),useRouter:()=>({push(){}})};
  if(request==='react-native-safe-area-context')return{useSafeAreaInsets:()=>({bottom:0})};
@@ -73,20 +75,20 @@ const results=[];async function test(name,fn){await fn();results.push({name,stat
   });
   await test('editor error retains draft; retry and season within same season',async()=>{
    await h.click('Editar');await h.fill('Último episodio','240');fail=true;await h.click('Guardar progreso');assert.ok(text(h.tree).includes('TEST write error'));assert.equal(h.data.progress.position.episode,246);fail=false;await h.click('Guardar progreso');assert.equal(h.data.progress.position.episode,240);
-   await h.click('Editar');await h.click('Temporada y episodio');assert.ok(text(h.tree).includes('requiere una posición nueva'));await h.click('Conservar numeración');await h.click('Temporada y episodio');await h.click('Cambiar numeración');await h.fill('Temporada','3');await h.fill('Último episodio','7');await h.click('Guardar progreso');await h.click('Sumar episodio');assert.deepEqual(h.data.progress.position,{mode:'season-episode',season:3,episode:8});
+   await h.click('Editar');await h.click('Temporada y episodio');assert.equal(h.data.progress.position.episode,240);assert.equal(nodes(h.tree).find(n=>n.type===Input&&n.props.label==='Último episodio').props.value,'');await h.fill('Temporada','3');await h.fill('Último episodio','7');await h.click('Guardar progreso');await h.click('Sumar episodio');assert.deepEqual(h.data.progress.position,{mode:'season-episode',season:3,episode:8});
   });
   await test('obsolete base preserves draft and requires refresh/review',async()=>{
    await h.click('Editar');await h.fill('Último episodio','4');const base=h.data.progress;
    await repo.setPersonalProgress({itemId:id,expected:base,expectedClassification:c,position:{mode:'episode',episode:500}},f.db);
    await h.click('Guardar progreso');assert.ok(text(h.tree).includes('cambió'));assert.equal(nodes(h.tree).find(n=>n.type===Input&&n.props.label==='Último episodio').props.value,'4');
    await h.click('Actualizar progreso');await h.click('Revisé la posición actual; conservar mi borrador');await h.click('Guardar progreso');assert.equal(h.data.progress.position.episode,4);
-   await h.click('Editar');h.data.progress={...h.data.progress,updatedAt:h.data.progress.updatedAt+1};h.dirty=true;await h.flush();assert.equal(h.button('Guardar progreso').props.disabled,true);await h.click('Cancelar');await h.click('Descartar borrador');
+   await h.click('Editar');h.data.progress={...h.data.progress,updatedAt:h.data.progress.updatedAt+1};h.dirty=true;await h.flush();assert.equal(h.button('Guardar progreso').props.disabled,true);await h.click('Cancelar');assert.ok(!nodes(h.tree).some(n=>n.props.label==='Guardar progreso'));
   });
   await test('reset, Escape/cancel preserve and decimal/special editing offline',async()=>{
    // Reconcile the synthetic notification used above with the actual TEST row.
    h.data.progress=await repo.getPersonalProgress(id,f.db);h.dirty=true;await h.flush();
    await h.click('Más opciones de progreso');await h.click('Restablecer');await h.click('Cancelar restablecimiento');assert.ok(h.data.progress.position);await h.click('Más opciones de progreso');await h.click('Restablecer');await h.click('Confirmar restablecimiento');assert.equal(h.data.progress.position,null);assert.ok(text(h.tree).includes('Progreso restablecido'));
-   await h.click('Registrar progreso');h.tree.props.onKeyDown({key:'Escape',preventDefault(){},stopPropagation(){}});await h.flush();await h.click('Seguir editando');await h.click('Posición especial');await h.fill('Posición especial','  Prólogo 🐱  ');await h.click('Guardar progreso');assert.equal(h.data.progress.position.label,'Prólogo 🐱');assert.ok(!nodes(h.tree).some(n=>n.props.label==='Sumar episodio'));
+   await h.click('Registrar progreso');h.tree.props.onKeyDown({key:'Escape',preventDefault(){},stopPropagation(){}});await h.flush();assert.equal(h.data.progress.position,null);await h.click('Registrar progreso');await h.click('Posición especial');await h.fill('Posición especial','  Prólogo 🐱  ');await h.click('Guardar progreso');assert.equal(h.data.progress.position.label,'Prólogo 🐱');assert.ok(!nodes(h.tree).some(n=>n.props.label==='Sumar episodio'));
    const manga=make({itemId:'mu',classification:{medium:'comic',contentFamily:'manga',primaryFormat:null}});await manga.flush();await manga.click('Activar seguimiento manual');await manga.click('Capítulo decimal');await manga.fill('Último capítulo','00128,500');await manga.click('Guardar progreso');assert.equal(manga.data.progress.position.chapter,'128.5');assert.ok(!nodes(manga.tree).some(n=>n.props.label==='Sumar episodio'));
   });
   await test('ordinary movie absent; preserved incompatible, max, loading and read failure',async()=>{
@@ -124,12 +126,28 @@ const results=[];async function test(name,fn){await fn();results.push({name,stat
   });
   await test('session draft recovery and Escape capture before TextInput bubbling',async()=>{
    const current=await repo.getPersonalProgress(id,f.db);const departing=make({progress:current});await departing.flush();await departing.click('Editar');
-   await departing.click('Episodio continuo');await departing.click('Cambiar numeración');await departing.fill('Último episodio','123');
+   await departing.click('Episodio continuo');await departing.fill('Último episodio','123');
    const reopened=make({progress:current});await reopened.flush();assert.equal(nodes(reopened.tree).find(n=>n.type===Input&&n.props.label==='Último episodio').props.value,'123');
    let keyHandler,capture;global.document={addEventListener:(name,fn,c)=>{if(name==='keydown'){keyHandler=fn;capture=c}},removeEventListener(){}};global.window={addEventListener(){},removeEventListener(){}};
-   // Trigger the active editor's effect with a confirmation transition.
-   await reopened.click('Cancelar');await reopened.click('Seguir editando');assert.equal(capture,true);keyHandler({key:'Escape',preventDefault(){},stopPropagation(){}});await reopened.flush();assert.ok(text(reopened.tree).includes('¿Descartar este borrador'));
-   await reopened.click('Descartar borrador');delete global.document;delete global.window;
+   // Mount an active editor with the simulated DOM available.
+   const withDom=make({progress:current});await withDom.flush();assert.equal(capture,true);keyHandler({key:'Escape',preventDefault(){},stopPropagation(){}});await withDom.flush();assert.ok(!nodes(withDom.tree).some(n=>n.props.label==='Guardar progreso'));assert.deepEqual(withDom.data.progress,current);
+   delete global.document;delete global.window;
+  });
+  await test('simulated Android Back only belongs to the visible editor',async()=>{
+   platform.OS='android';
+   try {
+    const progress=await repo.getPersonalProgress(id,f.db);
+    const screen=make({progress,active:true});await screen.flush();await screen.click('Editar');
+    assert.equal(backListeners.size,1);
+    screen.data.active=false;screen.dirty=true;await screen.flush();
+    assert.equal(backListeners.size,0);
+    assert.ok(nodes(screen.tree).some(n=>n.props.label==='Guardar progreso'));
+    screen.data.active=true;screen.dirty=true;await screen.flush();
+    assert.equal(backListeners.size,1);
+    assert.equal([...backListeners][0](),true);await screen.flush();
+    assert.equal(backListeners.size,0);
+    assert.deepEqual(await repo.getPersonalProgress(id,f.db),progress);
+   } finally {platform.OS='web';backListeners.clear();}
   });
   await test('real grid and collection trees receive shared progress at narrow/large font layouts',async()=>{
    const item=await readTitle(f.db,id),p=await repo.getPersonalProgress(id,f.db);

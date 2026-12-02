@@ -1,13 +1,16 @@
 import { incorporateProviderRecommendation } from "../../../src/storage/recommendationIncorporation";
 import { OrganizationButton } from "../../../src/components/organization/OrganizationUI";
-import { space, type as typography } from "../../../src/theme/presentation";
+import { space } from "../../../src/theme/presentation";
 import { useMediaLanguages } from "../../../src/components/browsing/useMediaLanguages";
 import { resolveMediaTitle } from "../../../src/core/mediaTitlePresentation";
 import { EditorialDetails } from "../../../src/components/browsing/EditorialDetails";
 import { editorialRows } from "../../../src/core/editorialPresentation";
 import { PublicRating } from "../../../src/components/browsing/PublicRating";
 import { resolvePublicRating } from "../../../src/core/mediaPresentation";
-import { DetailPoster } from "../../../src/components/browsing/DetailPoster";
+import { DetailSections, type DetailSection } from "../../../src/components/browsing/DetailSections";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { EmptyDetailSummary } from "../../../src/components/browsing/EmptyDetailSummary";
+import { TitleDetailHeader } from "../../../src/components/browsing/TitleDetailHeader";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -85,24 +88,6 @@ function minutesToH(min?: number | null) {
   return `${h}h ${m}m`;
 }
 
-function Pill({ text }: { text: string }) {
-  const { theme } = useAppTheme();
-  return (
-    <View
-      style={{
-        paddingVertical: 6,
-        paddingHorizontal: 10,
-        borderRadius: 999,
-        backgroundColor: theme.global.surfaceSecondary,
-        borderWidth: 1,
-        borderColor: theme.global.borderStrong,
-      }}
-    >
-      <Text style={{ color: theme.global.textPrimary, fontWeight: "800" }}>{text}</Text>
-    </View>
-  );
-}
-
 function Card({ children }: { children: React.ReactNode }) {
   const { theme } = useAppTheme();
   return (
@@ -134,11 +119,24 @@ function uniqByName(arr: { provider_name: string }[]) {
 }
 
 export default function TmdbDetailScreen() {
+  const params = useLocalSearchParams<{ type: "movie" | "tv"; id: string; recommendationId?: string }>();
+  const credential = useTmdbCredential();
+  return <TmdbDetail {...params} {...credential} />;
+}
+
+const reviewCredential = { status: "configured", tokenAvailable: false, generation: 0 } as const;
+
+export function TmdbDetail({ type, id, recommendationId, snapshot = reviewCredential, retryInitialization = async () => reviewCredential, fixture }: {
+  type: "movie" | "tv"; id: string; recommendationId?: string;
+  snapshot?: ReturnType<typeof useTmdbCredential>["snapshot"];
+  retryInitialization?: ReturnType<typeof useTmdbCredential>["retryInitialization"];
+  fixture?: { data: TmdbDetails; savedId: string | null };
+}) {
   const { theme } = useAppTheme();
-  const { languages } = useMediaLanguages();
+  const { bottom } = useSafeAreaInsets();
+  const [section, setSection] = useState<DetailSection>("summary");
+  const { languages } = useMediaLanguages(!fixture);
   const router = useRouter();
-  const { snapshot, retryInitialization } = useTmdbCredential();
-  const { type, id, recommendationId } = useLocalSearchParams<{ type: "movie" | "tv"; id: string; recommendationId?: string }>();
   const recommendationContext=useRef({status:snapshot.status,generation:snapshot.generation,type,id,recommendationId});
   recommendationContext.current={status:snapshot.status,generation:snapshot.generation,type,id,recommendationId};
 
@@ -177,6 +175,11 @@ export default function TmdbDetailScreen() {
 
     async function run() {
       if (!type || !id) return;
+      if (fixture) {
+        setData(fixture.data); setCredits(null); setWatch(null);
+        setSavedId(fixture.savedId); setLoadedRemoteIdentity(identity);
+        return;
+      }
       setData(null);
       setCredits(null);
       setWatch(null);
@@ -230,7 +233,7 @@ export default function TmdbDetailScreen() {
     }
 
     void run();
-  }, [type, id, loadRetry, snapshot.generation, snapshot.status]);
+  }, [type, id, fixture, loadRetry, snapshot.generation, snapshot.status]);
 
   const openTokenPage = useCallback(async () => {
     try {
@@ -408,13 +411,13 @@ export default function TmdbDetailScreen() {
     <>
       {recommendationId && <OrganizationButton label="Volver a la recomendación" onPress={()=>router.replace({pathname:"/organize/recommendations/[id]",params:{id:recommendationId}})}/>}
       {recommendationError&&<Text accessibilityLiveRegion="assertive" style={{color:theme.semantic.dangerText}}>{recommendationError}</Text>}
-      <Stack.Screen
+      {!fixture && <Stack.Screen
         options={{
           title: headerTitle,
         }}
-      />
+      />}
 
-      <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ alignSelf: "center", width: "100%", maxWidth: 800, padding: space.lg, gap: space.md, paddingBottom: 40 }}>
+      <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{ alignSelf: "center", width: "100%", maxWidth: 800, padding: space.lg, gap: space.md, paddingBottom: space.xl + bottom }}>
         {visibleLoading ? (
           <View style={{ gap: 10, alignItems: "center", paddingTop: 30 }}>
             <ActivityIndicator color={theme.global.accent} />
@@ -449,27 +452,16 @@ export default function TmdbDetailScreen() {
           </View>
         ) : (
           <>
-            <Card>
-              <View style={{ flexDirection: "row", gap: 12 }}>
-                <DetailPoster identity={`${type}:${id}`} imageProvider="tmdb" posterUrl={poster}
-                  resizeMode="contain" style={{ width: 120, height: 180, borderRadius: 14 }} />
-
-                <View style={{ flex: 1, gap: 8 }}>
-                  <Text accessibilityRole="header" style={[typography.heading, { color: theme.global.textPrimary }]}>
-                    {title} {year ? `(${year})` : ""}
-                  </Text>
-
-                  <Text style={{ color: theme.global.textSecondary, fontWeight: "700" }}>
-                    {type.toUpperCase()}
-                    {runtimeText ? ` • ${runtimeText}` : ""}
-                    {type === "tv" && (data as TmdbTvDetails).number_of_seasons ? ` • ${(data as TmdbTvDetails).number_of_seasons} temp` : ""}
-                  </Text>
-
+            <TitleDetailHeader identity={`${type}:${id}`} imageProvider="tmdb" posterUrl={poster} backdropUrl={posterUrl(data.backdrop_path)}
+                genres={genres.slice(0, 4).map(genre => genre.name)}
+                title={title} subtitle={[type === "tv" ? "Serie" : "Película", year, runtimeText,
+                  type === "tv" && (data as TmdbTvDetails).number_of_seasons ? `${(data as TmdbTvDetails).number_of_seasons} temp` : null].filter(Boolean).join(" · ")} />
+            <DetailSections value={section} onChange={setSection} />
+            <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>
+            {data.overview?.trim() || director || resolvePublicRating("tmdb", undefined, data.vote_average) ? <Card>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                     <PublicRating value={resolvePublicRating("tmdb", undefined, data.vote_average)} />
-                    {genres.slice(0, 4).map((g) => (
-                      <Pill key={g.id} text={g.name} />
-                    ))}
                   </View>
 
                   {!!director && (
@@ -496,14 +488,13 @@ export default function TmdbDetailScreen() {
                       )}
                     </View>
                   ) : null}
-                </View>
-              </View>
-            </Card>
+            </Card> : <EmptyDetailSummary />}
+            </View>
 
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled: saving }}
-              onPress={saveToLibrary}
+              onPress={fixture ? undefined : saveToLibrary}
               disabled={saving}
               style={{
                 paddingVertical: 14,
@@ -519,7 +510,7 @@ export default function TmdbDetailScreen() {
 
             {savedId && (
               <Pressable
-                onPress={openSavedTitle}
+                onPress={fixture ? undefined : openSavedTitle}
                 disabled={saving}
                 accessibilityRole="button"
                 accessibilityLabel="Ir al título guardado en Biblioteca"
@@ -539,6 +530,8 @@ export default function TmdbDetailScreen() {
               </Pressable>
             )}
 
+            <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
             <EditorialDetails rows={complementaryEditorialRows} />
 
             <Card>
@@ -679,6 +672,7 @@ export default function TmdbDetailScreen() {
               )}
             </Card>
 
+            </View>
             <Text style={{ color: theme.global.textMuted }}>
               Tip: al guardarlo, después editás status/tags/notas en tu Biblioteca.
             </Text>

@@ -5,7 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppTheme } from "../../src/theme/AppThemeProvider";
-import { OrganizationButton } from "../../src/components/organization/OrganizationUI";
+import { SecondaryBackButton } from "../../src/components/SecondaryBackButton";
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
@@ -17,7 +17,7 @@ export default function TabsLayout() {
     if (router.canGoBack()) router.back();
     else router.replace("/(tabs)/biblioteca");
   };
-  const secondaryHeader = () => <OrganizationButton label="Volver" icon="arrow-back" iconOnly variant="quiet" onPress={returnToLibrary} />;
+  const secondaryHeader = () => <SecondaryBackButton onPress={returnToLibrary} />;
 
   return (
     <Tabs

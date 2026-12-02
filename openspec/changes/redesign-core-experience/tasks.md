@@ -13,10 +13,10 @@
 
 ## 3. S3 · Fichas y editores
 
-- [ ] 3.1 Compartir encabezado entre ficha local y tres fichas remotas. Verificar arte ausente o sensible, idioma, gates, atribución, apertura según identidad local y retorno a Recomendaciones.
-- [ ] 3.2 Integrar Resumen, Mi registro e Información, con editores compartidos. Probar estado, puntuación, notas, etiquetas, miembros, pins, confirmaciones y borradores, incluidos fallos y concurrencia. Rediseñar alta manual y revisar insets inferiores de fichas y editores Android. Estandarizar encabezados secundarios con componentes compartidos y contrastar flecha, área táctil, alineación, márgenes y separación del título con Recomendaciones.
-- [ ] 3.3 Integrar progreso compacto con cursor y marcas independientes. Integrar posición en su tarjeta y aplicar Guardar y Cancelar al borrador sin conversiones ni confirmaciones intermedias. Verificar película, serie, anime, manga, manhwa, manhua, cómic, one-shot y literatura, incluidos datos incompatibles, vacíos o restaurados. En Biblioteca y Colecciones cubrir solo cursor, solo marcas, ambos, ninguno y cursor incompatible con marcas, además de cursor restablecido con marcas. Comprobar etiquetas accesibles y lecturas agrupadas.
-- [ ] 3.4 Presentar capturas S3 por formato y estado, contrastar V2 y brief, registrar revisión externa y obtener aprobación antes de cerrar S3.
+- [x] 3.1 Compartir encabezado entre ficha local y tres fichas remotas. Verificar arte ausente o sensible, idioma, gates, atribución, apertura según identidad local y retorno a Recomendaciones.
+- [x] 3.2 Integrar Resumen, Mi registro e Información, con editores compartidos. Probar estado, puntuación, notas, etiquetas, miembros, pins, confirmaciones y borradores, incluidos fallos y concurrencia. Rediseñar alta manual y revisar insets inferiores de fichas y editores Android. Estandarizar encabezados secundarios con componentes compartidos y contrastar flecha, área táctil, alineación, márgenes y separación del título con Recomendaciones.
+- [x] 3.3 Integrar progreso compacto con cursor y marcas independientes. Integrar posición en su tarjeta y aplicar Guardar y Cancelar al borrador sin conversiones ni confirmaciones intermedias. Verificar película, serie, anime, manga, manhwa, manhua, cómic, one-shot y literatura, incluidos datos incompatibles, vacíos o restaurados. En Biblioteca y Colecciones cubrir solo cursor, solo marcas, ambos, ninguno y cursor incompatible con marcas, además de cursor restablecido con marcas. Comprobar etiquetas accesibles y lecturas agrupadas.
+- [x] 3.4 Presentar capturas S3 por formato y estado, contrastar V2 y brief, registrar revisión externa y obtener aprobación antes de cerrar S3.
 
 ## 4. S4 · Seguimiento granular
 

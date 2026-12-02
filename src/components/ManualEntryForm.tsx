@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { manualDuplicateCandidates, validateManualContent, type ManualContentInput } from "../core/manualContentEntry";
 import { isMediaClassification, type MediaContentFamily, type MediaMedium, type MediaPrimaryFormat } from "../core/mediaClassification";
 import type { SavedTitleWithProviderReferences } from "../core/savedTitle";
+import { OrganizationButton, OrganizationInput, OrganizationText } from "./organization/OrganizationUI";
+import { space } from "../theme/presentation";
 import { useAppTheme } from "../theme/AppThemeProvider";
 import { ManualProgressDecisionRequired, type ManualProgressDecision } from "../storage/manualContentEntries";
 
@@ -33,7 +35,6 @@ export function ManualEntryForm({ id, services }: { id?: string; services: Servi
   const [retry, setRetry] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [canceling, setCanceling] = useState(false);
   const [candidates, setCandidates] = useState<SavedTitleWithProviderReferences[] | null>(null);
   const [progressConflict, setProgressConflict] = useState<ManualProgressDecisionRequired | null>(null);
   const lock = useRef(false);
@@ -89,42 +90,32 @@ export function ManualEntryForm({ id, services }: { id?: string; services: Servi
     }
     finally { lock.current = false; setBusy(false); }
   };
-  const button = (label: string, action: () => void, selected = false, key = label) => <Pressable key={key}
-    accessibilityRole="button" accessibilityState={{ disabled: busy, selected }} disabled={busy} onPress={action}
-    style={{ minHeight: 44, justifyContent: "center", padding: 12, borderRadius: 12, borderWidth: 1,
-      borderColor: selected ? theme.global.selectedBorder : theme.global.borderStrong,
-      backgroundColor: selected ? theme.global.selectedSurface : theme.global.surfaceSecondary, opacity: busy ? 0.6 : 1 }}>
-    <Text style={{ color: selected ? theme.global.selectedForeground : theme.global.textPrimary }}>{label}</Text>
-  </Pressable>;
-  const inputStyle = { minHeight: 48, borderWidth: 1, borderColor: theme.global.borderStrong, borderRadius: 12,
-    padding: 12, color: theme.global.textPrimary, backgroundColor: theme.global.surface };
+  const button = (label: string, action: () => void, selected?: boolean, key = label) =>
+    <OrganizationButton key={key} label={label} disabled={busy} selected={selected} onPress={action} />;
   const text = { color: theme.global.textPrimary };
   const incompatible = medium !== null && !isMediaClassification({ medium, contentFamily, primaryFormat });
   return <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1, backgroundColor: theme.global.background }}
-    contentContainerStyle={{ width: "100%", maxWidth: 640, alignSelf: "center", padding: 16, paddingBottom: 24 + insets.bottom, gap: 12 }}>
+    contentContainerStyle={{ width: "100%", maxWidth: 640, alignSelf: "center", padding: space.lg, paddingBottom: space.xl + insets.bottom, gap: space.lg }}>
     {loading ? <ActivityIndicator accessibilityLabel="Cargando título" /> : !loadError && <>
-      <Text style={text}>Título *</Text>
-      <TextInput accessibilityLabel="Título obligatorio" editable={!busy} style={inputStyle} value={title} onChangeText={v => { changed(); setTitle(v); }} />
-      <Text style={text}>Tipo de contenido *</Text>
+      <OrganizationInput label="Título obligatorio" editable={!busy} value={title} onChangeText={v => { changed(); setTitle(v); }} />
+      <OrganizationText heading>Tipo de contenido *</OrganizationText>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{media.map(([value, label]) => button(label, () => { changed(); setMedium(value); }, value === medium))}</View>
       {medium && <>
-        <Text style={text}>Estilo (opcional)</Text>
+        <OrganizationText heading>Estilo (opcional)</OrganizationText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{families.filter(([value]) => value === contentFamily || isMediaClassification({ medium, contentFamily: value, primaryFormat: null })).map(([value, label]) => button(label, () => { changed(); setFamily(value); }, value === contentFamily))}</View>
-        <Text style={text}>Formato (opcional)</Text>
+        <OrganizationText heading>Formato (opcional)</OrganizationText>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{formats.filter(([value]) => value === primaryFormat || isMediaClassification({ medium, contentFamily: null, primaryFormat: value })).map(([value, label]) => button(label, () => { changed(); setFormat(value); }, value === primaryFormat))}</View>
         {incompatible && <Text accessibilityRole="alert" style={text}>El tipo elegido no es compatible con el estilo o formato anterior. Revisá ambos; podés elegir «Sin especificar».</Text>}
       </>}
-      <Text style={text}>Año (opcional)</Text>
-      <TextInput accessibilityLabel="Año opcional" keyboardType="number-pad" editable={!busy} style={inputStyle} value={year} onChangeText={v => { changed(); setYear(v); }} />
-      <Text style={text}>Resumen (opcional)</Text>
-      <TextInput accessibilityLabel="Resumen opcional" multiline editable={!busy} style={[inputStyle, { minHeight: 100, textAlignVertical: "top" }]} value={overview} onChangeText={v => { changed(); setOverview(v); }} />
+      <OrganizationInput label="Año opcional" keyboardType="number-pad" editable={!busy} value={year} onChangeText={v => { changed(); setYear(v); }} />
+      <OrganizationInput label="Resumen opcional" multiline editable={!busy} style={{ minHeight: 100, textAlignVertical: "top" }} value={overview} onChangeText={v => { changed(); setOverview(v); }} />
       {candidates && <View style={{ gap: 8 }}>
         <Text accessibilityRole="alert" style={text}>Ya hay títulos parecidos en tu biblioteca. Podés revisarlos y volver con este borrador, o guardar por separado.</Text>
         {candidates.map(item => button(`Ver ${item.title}${item.year == null ? "" : ` (${item.year})`}`, () => services.inspect(item.id), false, item.id))}
         {services.linkExisting && candidates.map(item => button(`Vincular con ${item.title}${item.year == null ? "" : ` (${item.year})`}`, () => { void linkExisting(item.id); }, false, `link-${item.id}`))}
         {button(id ? "Guardar cambios igualmente" : "Crear por separado", () => { void save(true); })}
       </View>}
-      {button(busy ? "Guardando…" : confirmedId.current ? "Abrir título guardado" : "Guardar", () => { void save(); })}
+      <OrganizationButton label={busy ? "Guardando…" : confirmedId.current ? "Abrir título guardado" : "Guardar"} variant="primary" disabled={busy} onPress={() => void save()} />
       {progressConflict && <View style={{ gap: 8 }}>
         <Text accessibilityRole="alert" style={text}>El progreso existente no corresponde a la nueva clasificación. Conservarlo mantiene su numeración original; restablecerlo lo deja sin posición. No cambia el estado personal.</Text>
         {button("Cancelar decisión y seguir editando", () => { setProgressConflict(null); setError(null); })}
@@ -134,8 +125,6 @@ export function ManualEntryForm({ id, services }: { id?: string; services: Servi
     </>}
     {error && <Text accessibilityRole="alert" style={text}>{error}</Text>}
     {loadError && button("Reintentar carga", () => setRetry(v => v + 1))}
-    {button("Cancelar", () => setCanceling(true))}
-    {canceling && <View style={{ gap: 8 }}><Text style={text}>¿Descartar el borrador y salir?</Text>
-      {button("Seguir editando", () => setCanceling(false))}{button("Descartar y salir", services.cancel)}</View>}
+    <OrganizationButton label="Cancelar" variant="quiet" disabled={busy} onPress={services.cancel} />
   </ScrollView>;
 }

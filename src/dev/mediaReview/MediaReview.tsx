@@ -1,3 +1,5 @@
+import { TmdbDetail } from "../../../app/tmdb/[type]/[id]";
+import { MangaUpdatesDetail } from "../../../app/mangaupdates/series/[id]";
 import { ArtReview } from "./ArtReview";
 import { ProgressImportReview, type ProgressReviewReport } from "../../components/progress/ProgressImportReview";
 import { exportProgressReport } from "../../components/progress/exportProgressReport";
@@ -17,11 +19,15 @@ import { createKitsuSearchCapability } from "../../providers/kitsu/product";
 import { KitsuAnimeDetail } from "../../providers/kitsu/AnimeDetail";
 import { createReviewKitsuClient } from "./kitsuFixture";
 
+const tmdbFixture = { data: { id: 42, title: "TEST Película sin arte", genres: [{ id: 1, name: "Drama" }] }, savedId: null };
+const mangaFixture = { record: { seriesId: "42", title: "TEST Manga guardado sin arte", type: "Manga" as const,
+  year: "2024", description: null, originalImage: null, thumbnailImage: null, genres: ["Fantasía"] }, savedId: "fixture-local" };
+
 function useReviewFocusEffect(effect: () => void | (() => void)) { useEffect(effect, [effect]); }
 
 export function MediaReview({ session, onReset, onOpenS1, onOpenS2 }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void }) {
   const { theme, setScheme } = useAppTheme();
-  const [page, setPage] = useState<"discover" | "remote" | "library" | "local" | "manual" | "anime-search" | "anime-detail" | "art">("discover");
+  const [page, setPage] = useState<"discover" | "remote" | "library" | "local" | "manual" | "anime-search" | "anime-detail" | "art" | "tmdb-detail" | "manga-detail">("discover");
   const [animeId, setAnimeId] = useState("1");
   const [manualDraft, setManualDraft] = useState<{ id?: string; key: number; target: "primary" | "restore" } | null>(null);
   const [manualEligible, setManualEligible] = useState(false);
@@ -106,6 +112,9 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2 }: { session:
       <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 18 }}>TEST · revisión de medios · DBs aisladas</Text>
       {onOpenS1 && button("Abrir galería S1 TEST", onOpenS1)}
       {onOpenS2 && button("Abrir Biblioteca S2 TEST", onOpenS2)}
+      {button("Abrir ficha TMDB TEST", () => setPage("tmdb-detail"))}
+      {button("Abrir ficha MangaUpdates TEST", () => setPage("manga-detail"))}
+      {button("Abrir ficha Kitsu TEST", () => { setAnimeId("1"); setPage("anime-detail"); })}
     </View>
     <ScrollView style={{ height: 240, maxHeight: 240, flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ padding: 12, gap: 4 }}>
       <Text selectable style={{ color: theme.global.textSecondary }}>Origen: {session.names.primary}</Text>
@@ -146,6 +155,8 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2 }: { session:
         if (!match) throw new Error("Destino TEST inválido.");
         setAnimeId(match[1]); setPage("anime-detail");
       } }} />}
+    {!progressReport && page === "tmdb-detail" && <TmdbDetail type="movie" id="42" fixture={tmdbFixture} />}
+    {!progressReport && page === "manga-detail" && <MangaUpdatesDetail parameter="42" fixture={mangaFixture} />}
     {!progressReport && page === "anime-detail" && <KitsuAnimeDetail key={`${target}-${animeId}-${offline}`} id={animeId} services={{
       languagePreferences: repository.languagePreferences, available: true, load: (id, signal) => animeClient.getAnime(id, signal), saved: repository.savedProvider, save: repository.saveProvider,
       open: id => { setLocalId(id); setPage("local"); }, source: async () => { setMessage("TEST: no se abre la fuente real Kitsu."); },

@@ -1,13 +1,14 @@
 import { incorporateProviderRecommendation } from "../../../src/storage/recommendationIncorporation";
 import { OrganizationButton } from "../../../src/components/organization/OrganizationUI";
-import { radius, space, type } from "../../../src/theme/presentation";
-import { admittedImageUrl, providerImagePolicy } from "../../../src/core/mediaImagePresentation";
+import { space } from "../../../src/theme/presentation";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useAppTheme } from "../../../src/theme/AppThemeProvider";
-import { PosterPlaceholder } from "../../../src/components/browsing/PosterPlaceholder";
-import { usePosterImageError } from "../../../src/components/browsing/usePosterImageError";
+import { DetailSections, type DetailSection } from "../../../src/components/browsing/DetailSections";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { EmptyDetailSummary } from "../../../src/components/browsing/EmptyDetailSummary";
+import { TitleDetailHeader } from "../../../src/components/browsing/TitleDetailHeader";
 import { mediaClassificationLabel, mediaYearLabel } from "../../../src/core/presentationLabels";
 import { canonicalSeriesId } from "../../../src/providers/mangaupdates/identity";
 import { mangaUpdatesAvailability } from "../../../src/providers/mangaupdates/availability";
@@ -27,11 +28,20 @@ function localId() {
 
 export default function MangaUpdatesDetailScreen() {
   const { id: parameter, recommendationId } = useLocalSearchParams<{ id?: string | string[]; recommendationId?: string }>();
+  return <MangaUpdatesDetail parameter={parameter} recommendationId={recommendationId} />;
+}
+
+export function MangaUpdatesDetail({ parameter, recommendationId, fixture }: {
+  parameter?: string | string[]; recommendationId?: string;
+  fixture?: { record: MangaUpdatesSeries; savedId: string | null };
+}) {
   const router = useRouter();
   const { theme } = useAppTheme();
+  const { bottom } = useSafeAreaInsets();
+  const [section, setSection] = useState<DetailSection>("summary");
   let id: string | null = null;
   try { id = canonicalSeriesId(parameter); } catch { /* Invalid route never performs HTTP. */ }
-  const available = mangaUpdatesAvailability(Platform.OS).productionEnabled;
+  const available = !!fixture || mangaUpdatesAvailability(Platform.OS).productionEnabled;
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ id: string; record: MangaUpdatesSeries | null; savedId: string | null; error: unknown } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -44,6 +54,7 @@ export default function MangaUpdatesDetailScreen() {
     const current = ++generation.current;
     setState(null); setSaveError(null); setLinkError(null); setSaving(false);
     if (!id || !available) return;
+    if (fixture) { setState({ id, ...fixture, error: null }); return; }
     const controller = new AbortController();
     const routeId = id;
     void (async () => {
@@ -59,15 +70,13 @@ export default function MangaUpdatesDetailScreen() {
       }
     })();
     return () => { controller.abort(); generation.current++; };
-  }, [id, available, retry]);
+  }, [id, available, fixture, retry]);
 
   const visible = state?.id === id && available ? state : null;
   const record = visible?.record;
   // Presentation and save share this normalized input. Production never opts into covers.
   const input = record ? mangaUpdatesMaterializationInput(record, "omit") : null;
   const snapshot = input?.snapshot;
-  const safePoster = admittedImageUrl(snapshot?.posterUrl, providerImagePolicy("mangaupdates", { platform: Platform.OS, development: false }));
-  const { imageFailed, onImageError } = usePosterImageError(id ?? undefined, snapshot?.posterUrl);
   const provenance = input ? mangaUpdatesProvenance(input.reference) : null;
   const error = visible?.error ? presentMangaUpdatesError(visible.error) : null;
   const button = (label: string, onPress: () => void, disabled = false) => (
@@ -80,7 +89,7 @@ export default function MangaUpdatesDetailScreen() {
   );
 
   async function save() {
-    if (!input || !available || saveInFlight.current) return;
+    if (fixture || !input || !available || saveInFlight.current) return;
     const current = generation.current;
     saveInFlight.current = true; setSaving(true); setSaveError(null);
     try {
@@ -100,9 +109,9 @@ export default function MangaUpdatesDetailScreen() {
 
   return <>
     {recommendationId&&<OrganizationButton label="Volver a la recomendación" onPress={()=>router.replace({pathname:"/organize/recommendations/[id]",params:{id:recommendationId}})}/>}
-    <Stack.Screen options={{ title: snapshot?.title ?? "MangaUpdates" }} />
+    {!fixture && <Stack.Screen options={{ title: snapshot?.title ?? "MangaUpdates" }} />}
     <ScrollView style={{ backgroundColor: theme.global.background }} contentContainerStyle={{
-      alignSelf: "center", maxWidth: 800, width: "100%", padding: space.lg, gap: space.md, paddingBottom: 32,
+      alignSelf: "center", maxWidth: 800, width: "100%", padding: space.lg, gap: space.md, paddingBottom: space.xl + bottom,
     }}>
       {!id ? <Text accessibilityRole="alert" style={{ color: theme.semantic.dangerText }}>El identificador de MangaUpdates no es válido.</Text>
         : !available ? <Text style={{ color: theme.global.textPrimary }}>MangaUpdates no está habilitado en esta plataforma. Tu biblioteca local sigue disponible.</Text>
@@ -112,20 +121,15 @@ export default function MangaUpdatesDetailScreen() {
           <Text accessibilityRole="alert" style={{ color: theme.semantic.dangerText }}>{error.message}</Text>
           {error.retryable && button("Reintentar MangaUpdates", () => setRetry(value => value + 1))}
         </View> : snapshot && provenance ? <>
-          <View style={{ flexDirection: "row", gap: 12 }}>
-            {safePoster && !imageFailed ? <Image accessible={false} accessibilityElementsHidden importantForAccessibility="no" aria-hidden
-              source={{ uri: safePoster }} resizeMode="cover" onError={onImageError}
-              style={{ width: 96, height: 144, borderRadius: radius.control }} />
-              : <PosterPlaceholder style={{ width: 96, height: 144, borderRadius: radius.control }} />}
-            <View style={{ flex: 1, gap: 8 }}>
-              <Text accessibilityRole="header" style={[type.heading, { color: theme.global.textPrimary }]}>{snapshot.title}</Text>
-              <Text style={{ color: theme.global.textSecondary }}>{mediaClassificationLabel(snapshot)}</Text>
-              <Text style={{ color: theme.global.textSecondary }}>{mediaYearLabel(snapshot.medium)}: {snapshot.year ?? "Sin año"}</Text>
-            </View>
-          </View>
+          <TitleDetailHeader identity={id} imageProvider="mangaupdates" title={snapshot.title}
+            genres={snapshot.genres}
+            subtitle={`${mediaClassificationLabel(snapshot)} · ${mediaYearLabel(snapshot.medium)}: ${snapshot.year ?? "Sin año"}`} />
           {button(saving ? "Guardando…" : recommendationId ? visible?.savedId ? "Vincular recomendación" : "Guardar e incorporar recomendación" : visible?.savedId ? "Actualizar guardado" : "Guardar en Biblioteca", () => void save(), saving)}
-          {visible?.savedId && button("Abrir en Biblioteca", () => router.push(`/title/${visible.savedId}`))}
-          <Text style={{ color: theme.global.textSecondary, lineHeight: 22 }}>{snapshot.overview ?? "Sin descripción."}</Text>
+          {visible?.savedId && button("Abrir en Biblioteca", () => { if (!fixture) router.push(`/title/${visible.savedId}`); })}
+          <DetailSections value={section} onChange={setSection} />
+          {section === "summary" && (snapshot.overview?.trim() ? <Text style={{ color: theme.global.textSecondary, lineHeight: 22 }}>{snapshot.overview}</Text> : <EmptyDetailSummary />)}
+          <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
           <Text style={{ color: theme.global.textSecondary }}>{snapshot.genres.join(" · ") || "Sin géneros."}</Text>
           <Pressable accessibilityRole="link" accessibilityLabel={`${provenance.label}, abrir fuente`} onPress={() => {
             setLinkError(null);
@@ -133,6 +137,7 @@ export default function MangaUpdatesDetailScreen() {
           }} style={{ minHeight: 44, justifyContent: "center" }}>
             <Text style={{ color: theme.global.textPrimary }}>{provenance.label}</Text>
           </Pressable>
+          </View>
         </> : null}
       {(saveError || linkError) && <Text accessibilityRole="alert" style={{ color: theme.semantic.dangerText }}>{saveError ?? linkError}</Text>}
     </ScrollView>

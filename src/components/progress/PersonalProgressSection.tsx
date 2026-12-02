@@ -14,10 +14,10 @@ import type { ProgressDraft } from "../../core/personalProgressPresentation";
 const drafts = new Map<string, { draft: ProgressDraft; base: { progress: PersonalProgress | null; classification: MediaClassification } | null }>();
 
 export type PersonalProgressSectionProps = { itemId: string; classification: MediaClassification; progress: PersonalProgress | null;
-  loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
+  active?: boolean; loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
   onConfirmed(progress: PersonalProgress): void; scale?: AccreditedPositionScale };
 
-export function PersonalProgressSection({ itemId, classification, progress, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
+export function PersonalProgressSection({ itemId, classification, progress, active = true, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
   const { theme } = useAppTheme();
   const { fontScale } = useWindowDimensions();
   const [help, setHelp] = useState(false);
@@ -25,15 +25,14 @@ export function PersonalProgressSection({ itemId, classification, progress, load
   const cached = useRef(drafts.get(itemId));
   const [editor, setEditor] = useState(!!cached.current), [draft, setDraft] = useState(() => cached.current?.draft ?? progressDraft(null));
   const [base, setBase] = useState<{ progress: PersonalProgress | null; classification: MediaClassification } | null>(cached.current?.base ?? null);
-  const [confirmation, setConfirmation] = useState<"reset" | "discard" | null>(null);
-  const [requestedMode, setRequestedMode] = useState<ProgressPosition["mode"] | null>(null);
+  const [confirmation, setConfirmation] = useState<"reset" | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null), [stale, setStale] = useState(false);
   const [notice, setNotice] = useState("");
   const lock = useRef(false), mounted = useRef(true), trigger = useRef<View>(null), cancel = useRef<View>(null);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => { if (editor) drafts.set(itemId, { draft, base }); }, [itemId, editor, draft, base]);
   useEffect(() => {
-    if (!editor && !confirmation) return;
+    if (!active || (!editor && !confirmation)) return;
     if (Platform.OS === "web" && typeof document !== "undefined") {
       const key = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelAction(); } };
       const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -42,11 +41,11 @@ export function PersonalProgressSection({ itemId, classification, progress, load
       return () => { document.removeEventListener("keydown", key, true); window.removeEventListener("beforeunload", unload); };
     }
     if (Platform.OS === "android") { const subscription = BackHandler.addEventListener("hardwareBackPress", () => { cancelAction(); return true; }); return () => subscription.remove(); }
-  }, [editor, confirmation, requestedMode]);
+  }, [active, editor, confirmation]);
   useEffect(() => { if (!editor && !confirmation) setStale(false); }, [progress, classification, editor, confirmation]);
   useEffect(() => {
-    if (confirmation || requestedMode) { const frame = requestAnimationFrame(() => cancel.current?.focus()); return () => cancelAnimationFrame(frame); }
-  }, [confirmation, requestedMode]);
+    if (active && confirmation) { const frame = requestAnimationFrame(() => cancel.current?.focus()); return () => cancelAnimationFrame(frame); }
+  }, [active, confirmation]);
   const eligibility = progressEligibility(classification);
   const incompatible = !!progress?.position && !progressPositionCompatible(classification, progress.position);
   const obsolete = !!base && (!progressVersionsEqual(base.progress, progress) ||
@@ -56,12 +55,12 @@ export function PersonalProgressSection({ itemId, classification, progress, load
   const visibleScale = incompatible ? null : progressPositionScale(progress, scale);
   const modes: ProgressPosition["mode"][] = classification.medium === "comic" ? ["chapter", "special"] : ["episode", "season-episode", "special"];
   function focusTrigger() { requestAnimationFrame(() => trigger.current?.focus()); }
-  function close() { drafts.delete(itemId); setEditor(false); setOptions(false); setBase(null); setConfirmation(null); setRequestedMode(null); setError(null); setStale(false); focusTrigger(); }
+  function close() { drafts.delete(itemId); setEditor(false); setOptions(false); setBase(null); setConfirmation(null); setError(null); setStale(false); focusTrigger(); }
   function begin() { setBase({ progress, classification }); setDraft(progressDraft(incompatible ? null : progress?.position ?? null)); setEditor(true); setOptions(false); setError(null); setStale(false); setNotice(""); }
   function cancelAction() {
     if (lock.current) return;
-    if (confirmation || requestedMode) { setConfirmation(null); setRequestedMode(null); return; }
-    if (editor) setConfirmation("discard");
+    if (confirmation) { setConfirmation(null); return; }
+    if (editor) close();
     else setOptions(false);
   }
   async function persist(position: ProgressPosition | null, expected = base?.progress ?? progress, expectedClassification = base?.classification ?? classification) {
@@ -84,7 +83,7 @@ export function PersonalProgressSection({ itemId, classification, progress, load
   if (eligibility === "none" && !progress && !readError) return null;
   const text = { color: theme.global.textPrimary }, muted = { color: theme.global.textSecondary };
   const escape = Platform.OS === "web" ? { onKeyDown: (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
-    if (event.key === "Escape" && (editor || confirmation || requestedMode)) { event.preventDefault(); event.stopPropagation(); cancelAction(); }
+    if (event.key === "Escape" && (editor || confirmation)) { event.preventDefault(); event.stopPropagation(); cancelAction(); }
   } } : {};
   return <View {...escape} onAccessibilityEscape={cancelAction} style={{ padding: space.lg, gap: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: theme.global.border, backgroundColor: theme.global.surface, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
@@ -96,7 +95,7 @@ export function PersonalProgressSection({ itemId, classification, progress, load
       <OrganizationButton label="Restablecer" variant="link" disabled={blocked} onPress={() => { setOptions(false); setBase({ progress, classification }); setConfirmation("reset"); }} />
     </View>}
     {loading && <Text accessibilityLiveRegion="polite" style={[type.control, muted]}>Cargando progreso…</Text>}
-    <View style={{ backgroundColor: theme.global.surfaceSecondary, marginHorizontal: -space.lg, paddingHorizontal: space.lg, paddingVertical: space.xl, borderLeftWidth: space.xs, borderColor: theme.global.accent, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xl, rowGap: space.lg }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xl, rowGap: space.lg }}>
       {progress?.position ? <PersonalProgressPosition position={progress.position} /> : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
       {!editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, maxWidth: "100%" }}>
         {next && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" variant="primary" disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
@@ -111,17 +110,10 @@ export function PersonalProgressSection({ itemId, classification, progress, load
       </View></View>}
     {editor && <View style={{ gap: space.md, paddingTop: space.xs }}>
       <Text style={[type.caption, muted]}>Numeración · Borrador sin guardar</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>{modes.map(mode => <OrganizationButton key={mode} label={{ episode: "Continuo", "season-episode": "Temporada", chapter: "Capítulos", special: "Especial" }[mode]} accessibilityLabel={PROGRESS_MODE_LABELS[mode]} selected={draft.mode === mode} buttonRef={draft.mode === mode ? trigger : undefined} disabled={blocked || !!requestedMode} onPress={() => {
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.xs }}>{modes.map(mode => <OrganizationButton key={mode} label={{ episode: "Continuo", "season-episode": "Temporada", chapter: "Capítulos", special: "Especial" }[mode]} accessibilityLabel={PROGRESS_MODE_LABELS[mode]} selected={draft.mode === mode} buttonRef={draft.mode === mode ? trigger : undefined} disabled={blocked} onPress={() => {
         if (draft.mode === mode) return;
-        if (draft.mode) setRequestedMode(mode); else setDraft({ ...progressDraft(null), mode });
+        setDraft({ ...progressDraft(null), mode });
       }} />)}</View>
-      {requestedMode && <View style={{ gap: space.xs, paddingVertical: space.sm, borderTopWidth: 1, borderBottomWidth: 1, borderColor: theme.global.border }}><Text accessibilityRole="alert" style={[type.control, text]}>Cambiar a {PROGRESS_MODE_LABELS[requestedMode]} requiere una posición nueva.</Text>
-        <Text style={[type.caption, muted]}>Se vacían estos campos, sin convertir números. El progreso guardado se conserva hasta guardar.</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-        <OrganizationButton label="Conservar numeración" buttonRef={cancel} disabled={busy} onPress={() => { setRequestedMode(null); focusTrigger(); }} />
-        <OrganizationButton label="Cambiar numeración" disabled={busy} onPress={() => { setDraft({ ...progressDraft(null), mode: requestedMode }); setRequestedMode(null); }} />
-        </View>
-      </View>}
       {(draft.mode === "episode" || draft.mode === "season-episode") && <>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.md }}>
           {draft.mode === "season-episode" && <View style={{ flexGrow: 1, flexBasis: 120 * Math.max(1, fontScale), minWidth: 0 }}><OrganizationInput label="Temporada" value={draft.season} keyboardType="number-pad" inputMode="numeric" editable={!blocked} onChangeText={season => setDraft(d => ({ ...d, season }))} /></View>}
@@ -131,13 +123,13 @@ export function PersonalProgressSection({ itemId, classification, progress, load
       </>}
       {draft.mode === "chapter" && <><OrganizationInput label="Último capítulo" value={draft.chapter} keyboardType="decimal-pad" inputMode="decimal" editable={!blocked} placeholder="Ej. 128,5" onChangeText={chapter => setDraft(d => ({ ...d, chapter }))} /><Text style={[type.caption, muted]}>Hasta 999999.999999. Admitimos coma o punto y hasta seis decimales.</Text></>}
       {draft.mode === "special" && <><OrganizationInput label="Posición especial" value={draft.label} editable={!blocked} placeholder="Ej. Prólogo" onChangeText={label => setDraft(d => ({ ...d, label }))} /><Text style={[type.caption, muted]}>De 1 a 120 caracteres, sin saltos de línea.</Text></>}
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}><OrganizationButton label="Guardar progreso" variant="primary" disabled={blocked || !draft.mode || !!requestedMode || obsolete || stale || !!confirmation} onPress={submit} /><OrganizationButton label="Cancelar" disabled={busy} onPress={cancelAction} /></View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}><OrganizationButton label="Guardar progreso" variant="primary" disabled={blocked || !draft.mode || obsolete || stale || !!confirmation} onPress={submit} /><OrganizationButton label="Cancelar" disabled={busy} onPress={cancelAction} /></View>
       <OrganizationButton label="Límites y ayuda" variant="link" expanded={help} onPress={() => setHelp(value => !value)} />
       {help && <Text style={[type.caption, muted]}>La posición no indica cuántos episodios o capítulos consumiste. Temporada 0 puede representar especiales. Los capítulos admiten hasta seis decimales, con coma o punto; máximo 999999.999999. El borrador se conserva durante esta sesión.</Text>}
     </View>}
-    {confirmation && <View style={{ gap: space.sm }}><Text accessibilityRole="alert" style={[type.control, text]}>{confirmation === "reset" ? "¿Restablecer la posición? El estado personal no cambia." : "¿Descartar este borrador de progreso?"}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}><OrganizationButton label={confirmation === "reset" ? "Cancelar restablecimiento" : "Seguir editando"} buttonRef={cancel} disabled={busy} onPress={() => { setConfirmation(null); focusTrigger(); }} />
-        <OrganizationButton label={confirmation === "reset" ? "Confirmar restablecimiento" : "Descartar borrador"} variant="danger" disabled={busy || confirmation === "reset" && (blocked || obsolete || stale)} onPress={() => confirmation === "reset" ? void persist(null) : close()} /></View>
+    {confirmation && <View style={{ gap: space.sm }}><Text accessibilityRole="alert" style={[type.control, text]}>¿Restablecer la posición? El estado personal no cambia.</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}><OrganizationButton label="Cancelar restablecimiento" buttonRef={cancel} disabled={busy} onPress={() => { setConfirmation(null); focusTrigger(); }} />
+        <OrganizationButton label="Confirmar restablecimiento" variant="danger" disabled={blocked || obsolete || stale} onPress={() => void persist(null)} /></View>
     </View>}
     {(obsolete || stale) && <View style={{ gap: space.sm }}><Text accessibilityRole="alert" style={[type.control, { color: theme.semantic.dangerText }]}>El progreso o formato cambió. Tu borrador sigue aquí. Actualizá y revisalo antes de guardar.</Text><OrganizationButton label="Actualizar progreso" disabled={busy} onPress={onRetry} />
       {editor && <OrganizationButton label="Revisé la posición actual; conservar mi borrador" disabled={blocked} onPress={() => { setBase({ progress, classification }); setStale(false); setError(null); }} />}</View>}

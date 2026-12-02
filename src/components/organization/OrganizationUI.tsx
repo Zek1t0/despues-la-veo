@@ -53,10 +53,10 @@ export function OrganizationCard({ children, style, elevated = false }: React.Pr
   const { theme } = useAppTheme();
   return <View style={[{ padding: space.lg, gap: space.md, borderRadius: radius.card, backgroundColor: elevated ? theme.global.surfaceSecondary : theme.global.surface }, style]}>{children}</View>;
 }
-export function OrganizationButton({ label, accessibilityLabel, onPress, disabled = false, selected, variant = "secondary", icon, iconOnly = false, expanded, buttonRef, menuTrigger, selectionIcon = true }: {
+export function OrganizationButton({ label, accessibilityLabel, onPress, disabled = false, selected, variant = "secondary", icon, iconSize = 18, iconOnly = false, expanded, buttonRef, menuTrigger, selectionIcon = true }: {
   label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; selected?: boolean;
   buttonRef?: React.Ref<View>;
-  variant?: "primary" | "secondary" | "quiet" | "danger" | "link"; icon?: IconName; iconOnly?: boolean; expanded?: boolean;
+  variant?: "primary" | "secondary" | "quiet" | "danger" | "link"; icon?: IconName; iconSize?: number; iconOnly?: boolean; expanded?: boolean;
   menuTrigger?: boolean;
   selectionIcon?: boolean;
 }) {
@@ -75,7 +75,7 @@ export function OrganizationButton({ label, accessibilityLabel, onPress, disable
         : variant === "danger" ? theme.semantic.onDangerSurface : variant === "secondary" && !selected ? boundary : "transparent",
       backgroundColor: disabled ? theme.semantic.disabledSurface : variant === "primary" ? theme.global.accent : variant === "danger" ? theme.semantic.dangerSurface : selected ? theme.global.selectedSurface : variant === "quiet" || variant === "link" ? "transparent" : theme.global.surface,
     })}>
-    {icon && <Ionicons name={icon} size={18} color={color} accessible={false} />}
+    {icon && <Ionicons name={icon} size={iconSize} color={color} accessible={false} />}
     {selected && selectionIcon && !iconOnly && <Ionicons name="checkmark" size={16} color={color} accessible={false} />}
     {!iconOnly && <Text style={[variant === "primary" ? type.control : secondaryLabel, { color, flexShrink: 1 }]}>{label}</Text>}
   </Pressable>;

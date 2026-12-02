@@ -1,8 +1,8 @@
-import { GranularPreview } from "../../src/components/granular/GranularPreview";
-import { OrganizationButton } from "../../src/components/organization/OrganizationUI";
+import { GranularPreview, granularTitleEligible } from "../../src/components/granular/GranularPreview";
+import { OrganizationButton, OrganizationInput } from "../../src/components/organization/OrganizationUI";
 import { PersonalProgressSection } from "../../src/components/progress/PersonalProgressSection";
 import type { ProgressIntent } from "../../src/storage/personalProgressRepo";
-import type { PersonalProgress } from "../../src/core/personalProgress";
+import { progressEligibility, type PersonalProgress } from "../../src/core/personalProgress";
 import { radius, space, type } from "../../src/theme/presentation";
 import { savedContentVisible } from "../../src/core/sensitiveContent";
 import { activeMetadataDocument } from "../../src/core/mediaMetadataState";
@@ -18,8 +18,9 @@ import { EditorialDetails } from "../../src/components/browsing/EditorialDetails
 import { savedEditorialRows } from "../../src/core/editorialPresentation";
 import { PublicRating } from "../../src/components/browsing/PublicRating";
 import { savedMediaPresentation } from "../../src/core/mediaPresentation";
-import { MediaPoster } from "../../src/components/browsing/MediaPoster";
-import { MediaBanner } from "../../src/components/browsing/MediaBanner";
+import { DetailSections, type DetailSection } from "../../src/components/browsing/DetailSections";
+import { EmptyDetailSummary } from "../../src/components/browsing/EmptyDetailSummary";
+import { TitleDetailHeader } from "../../src/components/browsing/TitleDetailHeader";
 import { observeLibraryProjection } from "../../src/storage/libraryInvalidation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -28,7 +29,7 @@ import {
   Linking,
   Platform,
   Pressable,
-  ScrollView,
+  ScrollView, AccessibilityInfo, findNodeHandle,
   Text,
   TextInput,
   View,
@@ -230,6 +231,38 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const { width: windowWidth } = useWindowDimensions();
   const { id, pinContext, tag } = useParams();
 
+  const [section, setSection] = useState<DetailSection>("summary");
+  const scroll = useRef<ScrollView>(null);
+  const statusTarget = useRef<View>(null);
+  const ratingTarget = useRef<View>(null);
+  const [quickTarget, setQuickTarget] = useState<{ kind: "status" | "rating" } | null>(null);
+  useEffect(() => {
+    if (section !== "personal" || !quickTarget) return;
+    const frame = requestAnimationFrame(() => {
+      const target = (quickTarget.kind === "status" ? statusTarget : ratingTarget).current;
+      const scroller = scroll.current;
+      if (!target || !scroller) return;
+      if (Platform.OS === "web") {
+        const element = target as unknown as HTMLElement;
+        element.scrollIntoView({ block: "nearest" });
+        element.focus({ preventScroll: true });
+      } else {
+        const content = scroller.getInnerViewNode();
+        if (!content) return;
+        target.measureLayout(content, (_x, y) => {
+          scroller.scrollTo({ y: Math.max(0, y - space.sm), animated: false });
+          const handle = findNodeHandle(target);
+          if (handle != null) AccessibilityInfo.setAccessibilityFocus(handle);
+        });
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [quickTarget, section]);
+  const openPersonalControl = (kind: "status" | "rating") => {
+    setSection("personal");
+    setQuickTarget({ kind });
+  };
+  const [focused, setFocused] = useState(true);
   const [loading, setLoading] = useState(true);
   const [progress, setProgress] = useState<PersonalProgress | null>(null);
   const [progressError, setProgressError] = useState<unknown | null>(null);
@@ -242,7 +275,10 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const accessKey=JSON.stringify([id,item?.id,item?.createdAt,preference.updatedAt,item?.metadataState?.selection,
     item?.metadataState?activeMetadataDocument(item.metadataState)?.changedAt:null]);
   useEffect(()=>{setRevealed(null);},[accessKey]);
-  useFocusEffect(useCallback(()=>()=>{setRevealed(null);},[id]));
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => { setFocused(false); setRevealed(null); };
+  }, [id]));
   const [manualEditable, setManualEditable] = useState(false);
   const [effectivePinContext, setEffectivePinContext] = useState<PinContext | null>(null);
   const [pinnedAt, setPinnedAt] = useState<number | null>(null);
@@ -251,6 +287,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
   const [notes, setNotes] = useState("");
   const [dirtyNotes, setDirtyNotes] = useState(false);
+  const [notesPending, setNotesPending] = useState(false);
+  const notesLock = useRef(false);
   const notesDraft = useRef("");
   const notesDraftDirty = useRef(false);
 
@@ -522,18 +560,24 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
     [save]
   );
 
-  const saveNotesAndBack = useCallback(async () => {
-    if (!item) return;
+  const saveNotes = useCallback(async () => {
+    if (!item || notesLock.current) return;
+    notesLock.current = true;
+    setNotesPending(true);
     try {
-      await save({ notes: notes.trim() ? notes : null });
-      notesDraft.current = notes;
+      const confirmed = notes.trim() ? notes : null;
+      await save({ notes: confirmed });
+      notesDraft.current = confirmed ?? "";
+      setNotes(confirmed ?? "");
       notesDraftDirty.current = false;
       setDirtyNotes(false);
-      router.back();
     } catch (e: any) {
       Alert.alert("Error", e?.message ?? "No se pudieron guardar las notas.");
+    } finally {
+      notesLock.current = false;
+      setNotesPending(false);
     }
-  }, [item, notes, router, save]);
+  }, [item, notes, save]);
 
   const addTag = useCallback(async () => {
     if (!item) return;
@@ -658,6 +702,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
     );
   }
 
+  const openCollections = () => router.push({ pathname: "/organize/collections/title", params: { itemId: item.id } });
   return (
     <>
       {!bindings && <Stack.Screen
@@ -688,7 +733,9 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
       />}
 
       <ScrollView
+        ref={scroll}
         style={{ backgroundColor: theme.global.background }}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           alignSelf: "center",
           gap: space.md,
@@ -698,32 +745,28 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           width: "100%",
         }}
       >
-        <MediaBanner identity={item.id} {...savedMediaPresentation(item)} style={{ width: "100%", aspectRatio: 4.2, borderRadius: 12 }} />
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <MediaPoster identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl} style={{ width: 72, height: 108, borderRadius: radius.control }} />
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text accessibilityRole="header" style={{ ...type.heading, color: theme.global.textPrimary }}>
-              {displayItem?.title ?? item.title}
-            </Text>
-            <Text style={{ color: theme.global.textSecondary, fontWeight: "700" }}>
-              {mediaClassificationLabel(item)}
-            </Text>
-            <Text style={{ color: theme.global.textSecondary }}>
-              {mediaYearLabel(item.medium)}: {item.year ?? "Sin fecha"}
-            </Text>
-          </View>
-        </View>
-
-        {displayItem && titleFallbackLabel(displayItem.resolvedTitle) && <Text style={{ color: theme.global.textMuted }}>{titleFallbackLabel(displayItem.resolvedTitle)}</Text>}
+        <TitleDetailHeader identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl}
+          title={displayItem?.title ?? item.title} subtitle={`${mediaClassificationLabel(item)} · ${mediaYearLabel(item.medium)}: ${item.year ?? "Sin fecha"}`}
+          genres={item.genres} fallbackLabel={displayItem && titleFallbackLabel(displayItem.resolvedTitle)} />
         {!bindings && manualEditable && <Pressable accessibilityRole="button"
           onPress={() => router.push({ pathname: "/manual-entry", params: { id: item.id } })}
           style={{ minHeight: 44, justifyContent: "center", padding: 12, borderRadius: 12, backgroundColor: theme.global.surfaceSecondary }}>
           <Text style={{ color: theme.global.textPrimary, fontWeight: "700" }}>Editar título</Text>
         </Pressable>}
 
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
+          <OrganizationButton label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`}
+            onPress={() => openPersonalControl("status")} icon="chevron-down" />
+          <OrganizationButton label="Puntuación personal" icon="star-outline" iconOnly onPress={() => openPersonalControl("rating")} />
+          {!bindings && <OrganizationButton label="Colecciones del título" icon="folder-outline" iconOnly
+            onPress={openCollections} />}
+        </View>
+        <DetailSections value={section} onChange={value => { setQuickTarget(null); setSection(value); }} personal />
+        <View aria-hidden={section !== "personal"} accessibilityElementsHidden={section !== "personal"} importantForAccessibility={section === "personal" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "personal" ? "flex" : "none" }}>
         {/* Estado */}
         <Card>
-          <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>Estado</Text>
+          <View ref={statusTarget} collapsable={false} accessible accessibilityRole="header" accessibilityLabel="Estado" tabIndex={-1}><Text style={[type.title, { color: theme.global.textPrimary }]}>Estado</Text></View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {STATUS_VALUES.map((value) => (
               <Chip
@@ -737,7 +780,10 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           <Text style={{ color: theme.global.textMuted }}>Se guarda automáticamente.</Text>
         </Card>
 
-        <PersonalProgressSection key={`personal-progress:${item.id}`} itemId={item.id} classification={item} progress={progress?.itemId === item.id ? progress : null} loading={loading} readError={progressError}
+        </View>
+        <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>
+        <PersonalProgressSection key={`personal-progress:${item.id}`} itemId={item.id} active={focused && section === "summary"} classification={item} progress={progress?.itemId === item.id ? progress : null} loading={loading} readError={progressError}
           save={bindings ? (intent => bindings.setPersonalProgress ? bindings.setPersonalProgress(intent) : Promise.reject(new Error("Guardado de progreso TEST no configurado."))) : savePersonalProgress}
           onConfirmed={setProgress} onRetry={() => {
             const generation = ++loadGeneration.current;
@@ -750,6 +796,15 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
         <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} />
 
+        {!item.overview?.trim() && progressEligibility(item) === "none" && !progress && !progressError &&
+          (bindings || !granularTitleEligible(item)) && <EmptyDetailSummary />}
+        {item.overview?.trim() && <Card>
+          <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>Sinopsis</Text>
+          <Text style={{ color: theme.global.textSecondary }}>{item.overview}</Text>
+        </Card>}
+        </View>
+        <View aria-hidden={section !== "personal"} accessibilityElementsHidden={section !== "personal"} importantForAccessibility={section === "personal" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "personal" ? "flex" : "none" }}>
         <Card>
           {pinReady ? (
             <Pressable
@@ -820,9 +875,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
             }}
           >
             <View style={{ flex: 1, gap: 4 }}>
-              <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>
-                Tu puntuación
-              </Text>
+              <View ref={ratingTarget} collapsable={false} accessible accessibilityRole="header" accessibilityLabel="Tu puntuación" tabIndex={-1}><Text style={[type.title, { color: theme.global.textPrimary }]}>Tu puntuación</Text></View>
               <Text
                 accessibilityLabel={item.personalRating === null
                   ? "Mi puntuación: sin calificar"
@@ -932,7 +985,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           ) : null}
         </Card>
 
-        {!bindings && <OrganizationButton label="Añadir a colecciones" onPress={() => router.push({ pathname: "/organize/collections/title", params: { itemId: item.id } })} />}
+        {!bindings && <OrganizationButton label="Añadir a colecciones" onPress={openCollections} />}
 
         {/* Etiquetas */}
         <Card>
@@ -1004,8 +1057,9 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         <Card>
           <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>Notas</Text>
 
-          <TextInput
-            accessibilityLabel="Notas"
+          <OrganizationInput
+            label="Notas"
+            editable={!notesPending}
             value={notes}
             onChangeText={(t) => {
               notesDraft.current = t;
@@ -1014,27 +1068,19 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
               setDirtyNotes(true);
             }}
             placeholder="Escribí una nota…"
-            placeholderTextColor={theme.global.textMuted}
             multiline
             style={{
               minHeight: 104,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: theme.global.borderStrong,
-              backgroundColor: theme.global.inputBackground,
-              color: theme.global.textPrimary,
               textAlignVertical: "top",
             }}
           />
 
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: !dirtyNotes }}
+            accessibilityState={{ disabled: !dirtyNotes || notesPending }}
             focusable
-            onPress={() => void saveNotesAndBack()}
-            disabled={!dirtyNotes}
+            onPress={() => void saveNotes()}
+            disabled={!dirtyNotes || notesPending}
             style={{
               minHeight: 44,
               justifyContent: "center",
@@ -1045,10 +1091,15 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
             }}
           >
             <Text style={{ color: dirtyNotes ? theme.global.onAccent : theme.semantic.disabledText, fontWeight: "900" }}>
-              {dirtyNotes ? "Guardar y volver" : "Sin cambios"}
+              {notesPending ? "Guardando notas…" : dirtyNotes ? "Guardar notas" : "Sin cambios"}
             </Text>
           </Pressable>
 
+          {dirtyNotes && <OrganizationButton label="Cancelar notas" variant="quiet" disabled={notesPending} onPress={() => {
+            const persisted = item.notes ?? "";
+            notesDraft.current = persisted; notesDraftDirty.current = false;
+            setNotes(persisted); setDirtyNotes(false);
+          }} />}
           <Text style={{ color: theme.global.textMuted }}>
             {formattedUpdatedAt
               ? `Actualizado: ${formattedUpdatedAt}`
@@ -1056,6 +1107,9 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           </Text>
         </Card>
 
+        </View>
+        <View aria-hidden={section !== "information"} accessibilityElementsHidden={section !== "information"} importantForAccessibility={section === "information" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "information" ? "flex" : "none" }}>
         <EditorialDetails rows={savedEditorialRows(item)} />
 
         {localKitsuSources(item.providerReferences, Platform.OS).map(source => <View key={source.reference.externalId} style={{ gap: 8 }}>
@@ -1080,7 +1134,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         <SavedMetadataRefresh claimAutomaticOpening={claimAutomaticOpening} key={`refresh:${item.id}`} item={item} enabled={!bindings || !!bindings.metadataRefreshService} service={bindings?.metadataRefreshService} />
         {(!bindings || bindings.selectMetadataSource) && <MetadataSourceSelector key={`source:${item.id}`} item={item} select={bindings?.selectMetadataSource ?? selectMetadataSource} />}
 
-        <Pressable
+        </View>
+        {section === "personal" && <Pressable
           accessibilityRole="button"
           focusable
           onPress={confirmDelete}
@@ -1096,7 +1151,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           }}
         >
           <Text style={{ color: theme.semantic.onDangerSurface, fontWeight: "900" }}>Borrar</Text>
-        </Pressable>
+        </Pressable>}
       </ScrollView>
     </>
   );

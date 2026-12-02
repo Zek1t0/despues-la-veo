@@ -34,6 +34,7 @@ export type TmdbGenre = {
 type TmdbPortableDetailFields = {
   id: number;
   poster_path?: string | null;
+  backdrop_path?: string | null;
   overview?: string | null;
   vote_average?: number | null;
   genres?: TmdbGenre[];

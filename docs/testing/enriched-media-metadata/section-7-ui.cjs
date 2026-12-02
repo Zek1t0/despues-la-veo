@@ -40,7 +40,7 @@ Module._load=function(request,parent,isMain){
   if(request.endsWith("titleDetailPinSnapshot"))return {getTitleDetailPinSnapshot:async()=>{active.reads++;return {item:active.item,context:null,pinnedAt:null};}};
   if(request.endsWith("savedTitlesRepo"))return {deleteSavedTitle:async()=>{},setPersonalRating:async()=>{},updateSavedTitleMetadata:async(id,patch)=>{active.patches.push(patch);active.item={...active.item,...patch};return active.item;}};
   if(request.endsWith("manualContentEntries"))return {isManualContentEditable:async()=>false};
-  if(request.endsWith("/GranularPreview"))return {GranularPreview:"GranularPreview"};
+  if(request.endsWith("/GranularPreview"))return {GranularPreview:"GranularPreview",granularTitleEligible:()=>false};
   if(request === "expo-sqlite" || request.endsWith("/db"))throw Error("Personal DB forbidden in local detail UI fixtures");
   if(request.endsWith("titlePinsRepo"))return {setTitlePinState:async()=>{}};
   if(request.includes("tmdbApi"))throw Error("Local detail must never import a provider API");
@@ -68,7 +68,7 @@ const {SensitiveContentNotice}=require('../../../src/components/browsing/Sensiti
 const Detail=require('../../../app/title/[id].tsx').default,Library=require('../../../app/(tabs)/biblioteca.tsx').default,Tags=require('../../../app/(tabs)/etiquetas.tsx').default;
 const {SearchScreen}=require('../../../app/(tabs)/buscar.tsx');const Settings=require('../../../app/settings/sensitive-content.tsx').default;
 const stop=h=>h.slots.forEach(slot=>slot?.cleanup?.());const list=h=>nodes(h.tree).find(n=>n.type==='FlatList');const notice=h=>nodes(h.tree).find(n=>n.type===SensitiveContentNotice);
-const noArt=h=>{assert.ok(!nodes(h.tree).some(n=>n.type===MediaPoster||n.type?.name==='MediaBanner'||n.type?.name==='SavedMetadataRefresh'));assert.ok(!JSON.stringify(h.tree).includes('original.jpg'));};
+const noArt=h=>{assert.ok(!nodes(h.tree).some(n=>n.type===MediaPoster||['TitleDetailHeader','MediaBanner','SavedMetadataRefresh'].includes(n.type?.name)));assert.ok(!JSON.stringify(h.tree).includes('original.jpg'));};
 function make(id,flag){const ref={provider:'kitsu',resourceNamespace:'anime',externalId:id};const base={...item('audiovisual','anime','tv',[ref]),id};return {...base,metadataState:{...initialMetadataState(base,[ref]),documents:[{changedAt:1,metadata:{version:1,provenance:{reference:ref,normalizerVersion:1,fetchedAt:null,checkedAt:null,sourceUpdatedAt:null},fields:{canonicalTitle:'Title '+id,sensitive:flag,posterImages:[{url:'https://media.kitsu.app/anime/poster_images/1/original.jpg',variant:'original'}],bannerImages:[{url:'https://media.kitsu.io/anime/cover_images/1/original.jpg',variant:'original'}]}}}]}};}
 (async()=>{raw=[make('1',true),make('2',false),make('3',null),{...item('audiovisual',null,'movie'),id:'manual'}];const original=JSON.stringify(raw);
 const prefServices={read:async()=>preference,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)}};
@@ -81,10 +81,10 @@ assert.equal(JSON.stringify(raw),original);assert.equal(network,0);
 // A deep-linked saved detail contains no art while preference hydration is pending.
 publish(true);let release;deferredPreference=new Promise(resolve=>release=resolve);const h=host(()=>Detail(),raw[0]);await h.flush();assert.ok(notice(h).props.pending);noArt(h);deferredPreference=null;release(preference);await h.flush();assert.ok(notice(h));noArt(h);
 let warning=SensitiveContentNotice(notice(h).props);assert.ok(nodes(warning).some(n=>n.props.accessibilityLabel==='Ver contenido'));assert.ok(nodes(warning).some(n=>n.props.accessibilityLabel==='Volver'));
-notice(h).props.onReveal();await h.flush();assert.ok(!notice(h));assert.ok(nodes(h.tree).some(n=>n.type===MediaPoster));
+notice(h).props.onReveal();await h.flush();assert.ok(!notice(h));const detailHeader=nodes(h.tree).find(n=>n.type?.name==='TitleDetailHeader');assert.ok(detailHeader);assert.ok(nodes(detailHeader.type(detailHeader.props)).some(n=>n.type===MediaPoster));
 const panel=nodes(h.tree).find(n=>n.type?.name==='SavedMetadataRefresh');let opens=0;const panelService={inspect:async()=>({enabled:true,running:false,checkedAt:null}),subscribe:()=>()=>{},refresh:async()=>({status:'unchanged'}),open:async()=>{opens++;return null;}};
 const ph=host(()=>panel.type({...panel.props,service:panelService}),h.item);await ph.flush();stop(ph);const ph2=host(()=>panel.type({...panel.props,service:panelService}),h.item);await ph2.flush();assert.equal(opens,1,'visibility remount does not create another automatic opening');stop(ph2);active=h;
-const notes=()=>nodes(h.tree).find(n=>n.type==='TextInput'&&n.props.placeholder==='Escribí una nota…');notes().props.onChangeText('Draft stays personal');await h.flush();publish(false);await h.flush();assert.equal(notes().props.value,'Draft stays personal');publish(true);await h.flush();assert.ok(notice(h));noArt(h);notice(h).props.onReveal();await h.flush();assert.equal(notes().props.value,'Draft stays personal');assert.equal(h.patches.length,0);
+const notes=()=>nodes(h.tree).find(n=>n.props.label==='Notas'&&n.props.placeholder==='Escribí una nota…');notes().props.onChangeText('Draft stays personal');await h.flush();publish(false);await h.flush();assert.equal(notes().props.value,'Draft stays personal');publish(true);await h.flush();assert.ok(notice(h));noArt(h);notice(h).props.onReveal();await h.flush();assert.equal(notes().props.value,'Draft stays personal');assert.equal(h.patches.length,0);
 // Source changes and metadata changes invalidate the local reveal; inactive marks never leak.
 const current=h.item,tmdb={provider:'tmdb',resourceNamespace:'movie',externalId:'2'};h.item={...current,providerReferences:[...current.providerReferences,tmdb],metadataState:{...current.metadataState,selection:{reference:tmdb,updatedAt:2}}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(!notice(h));
 h.item={...h.item,metadataState:{...h.item.metadataState,selection:{reference:current.providerReferences[0],updatedAt:3}}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(notice(h));noArt(h);notice(h).props.onReveal();await h.flush();h.item={...h.item,metadataState:{...h.item.metadataState,documents:h.item.metadataState.documents.map(d=>({...d,changedAt:4}))}};active=h;publishLibraryInvalidation([h.item.id]);await h.flush();assert.ok(notice(h));noArt(h);
@@ -92,7 +92,7 @@ notice(h).props.onBack();assert.equal(h.navigation.at(-1),'back');notice(h).prop
 const reopened=host(()=>Detail(),raw[0]);await reopened.flush();assert.ok(notice(reopened));noArt(reopened);canGoBack=false;notice(reopened).props.onBack();assert.equal(reopened.navigation.at(-1),'/(tabs)/biblioteca');canGoBack=true;stop(reopened);
 // Exercise the real local route across formats. Each sibling key must be stable per title and distinct from the other.
 publish(false);
-for(const [id,medium,family,format] of [['film','audiovisual',null,'movie'],['series','audiovisual',null,'tv'],['anime','audiovisual','anime','tv'],['manga','comic','manga','webtoon']]){
+for(const [id,medium,family,format] of [['film','audiovisual',null,'movie'],['series','audiovisual',null,'tv'],['anime','audiovisual','anime','tv'],['manga','comic','manga','webtoon'],['manhwa','comic','manhwa','webtoon'],['manhua','comic','manhua','webtoon'],['comic','comic',null,null],['one-shot','comic','manga','one-shot'],['literature','literature',null,'novel']]){
  const detail=host(()=>Detail(),{...item(medium,family,format),id});await detail.flush();
  const keys=()=>nodes(detail.tree).filter(n=>n.type?.name==='PersonalProgressSection'||n.type==='GranularPreview').map(n=>n.props.key);
  assert.deepEqual(keys(),['personal-progress:'+id,'granular-preview:'+id]);

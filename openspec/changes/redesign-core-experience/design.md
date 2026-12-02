@@ -64,7 +64,7 @@ En S2, usar fila estable de contador y Limpiar, omitir contador ante fallo compl
 
 ### S3 · Ficha compartida
 
-Estandarizar los encabezados secundarios con componentes compartidos y usar Recomendaciones como referencia visual. Unificar el tamaño de la flecha de regreso, su área táctil, la alineación vertical, los márgenes y la separación respecto del título.
+Estandarizar los encabezados secundarios con componentes compartidos y usar Recomendaciones como referencia visual. Auditar Alta manual, Ajustes, fichas y editores. Unificar el tamaño de la flecha de regreso, su área táctil, la alineación vertical, los márgenes y la separación respecto del título. Conservar la navegación, los parámetros, el historial y las áreas seguras. Comparar en Android y Web.
 
 Integrar la posición manual en la tarjeta sin franja horizontal. Cambiar numeración modifica el borrador sin confirmaciones intermedias ni conversiones. Cancelar descarta el borrador y Guardar confirma. Conservar protecciones de borrado, restablecimiento e incompatibilidad. Rediseñar alta manual y revisar insets inferiores Android de fichas y editores.
 
@@ -120,4 +120,4 @@ Entregar en orden S1–S5 y revertir por superficie si falla un checkpoint. Cons
 
 Rediseñar Etiquetas y Colecciones con collages que cubran su superficie, composición según arte disponible y placeholders solo cuando sean necesarios. Rediseñar también las pantallas internas de Recomendaciones, Actividad y Ajustes.
 
-En el futuro rediseño de Ajustes, centrar el contenedor y limitar su ancho en escritorio. Agrupar las opciones por categoría y presentarlas en filas con icono, título y descripción. Quitar el encabezado duplicado y conservar todas las funcionalidades existentes.
+En el futuro rediseño de Ajustes, centrar el contenedor y limitar su ancho en escritorio. Agrupar las opciones por categoría funcional y presentarlas en filas con icono, título, descripción cuando aporte contexto e indicador cuando abran otro destino. Quitar el encabezado duplicado y conservar las funcionalidades, configuraciones y contratos de importación y exportación.

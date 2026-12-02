@@ -88,6 +88,7 @@ function start(file,args,env){
      await click('Película, serie o video');
      await click('Guardar');
      await wait(()=>evaluate("location.pathname.startsWith('/title/')"),'ficha persistida');
+     await click('Mi registro');
      await click('Viendo');
      await wait(()=>evaluate("[...document.querySelectorAll('[role=button]')].some(node=>node.textContent.trim()==='Viendo' && getComputedStyle(node).backgroundColor==='rgb(64, 52, 91)')"),'estado confirmado en ficha');
      await back();

@@ -91,9 +91,9 @@ export function GranularPreview({ item, isolated = false, database, onOpen, fixt
     {!!data?.guide?.seasonConflicts.length&&<OrganizationText muted>Referencias de temporada incompatibles. Se muestran los alcances identificados.</OrganizationText>}
     {busy&&<OrganizationText muted>Consultando TMDB…</OrganizationText>}
     <OrganizationError error={failed} retry={()=>setRefresh(value=>value+1)}/>
-    {data&&<GranularCoveragePanel scope={scopeLabel} marked={series?coverage?.counted??0:data.screen.manual.marked}
+    {data&&(series||data.screen.manual.total>0||data.screen.marked>0)&&<GranularCoveragePanel scope={scopeLabel} marked={series?coverage?.counted??0:data.screen.manual.marked}
       denominator={coverage?.denominator} outside={Math.max(0,data.screen.marked-(series?coverage?.counted??0:data.screen.manual.marked))}
-      caption={series?((editorial?.checkedAt!=null||!!editorial?.members.length)?coverage?.label??"Guía parcial":"Guía aún no descargada"):`${data.screen.manual.marked} de ${data.screen.manual.total} en tu lista`}
+      caption={series?((editorial?.checkedAt!=null||!!editorial?.members.length)?coverage?.label??"Guía parcial":"Guía aún no descargada"):data.screen.manual.total>0?`${data.screen.manual.marked} de ${data.screen.manual.total} en tu lista`:"Sin unidades en tu lista"}
       percent={series?coverage?.percent:null}/>}
     {!!series&&editorial?.checkedAt!=null&&<OrganizationText muted>Consulta del {new Date(editorial.checkedAt).toLocaleDateString("es-AR")}</OrganizationText>}
     <View style={{gap:space.xs}}>

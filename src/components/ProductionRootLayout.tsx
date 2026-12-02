@@ -1,11 +1,12 @@
 import React, { useMemo } from "react";
-import { Stack } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { ThemeProvider } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
 import { View } from "react-native";
 import { TmdbCredentialProvider } from "../providers/tmdb/credential/TmdbCredentialProvider";
 import { AppThemeProvider, useAppTheme } from "../theme/AppThemeProvider";
 import { createNavigationTheme } from "../theme/navigationTheme";
+import { SecondaryBackButton } from "./SecondaryBackButton";
 import { WebThemeSynchronizer } from "../theme/WebThemeSynchronizer";
 
 function ThemeBootstrapFallback() {
@@ -19,6 +20,7 @@ function ThemeBootstrapFallback() {
 
 function ThemedRootLayout() {
   const { theme, effectiveScheme } = useAppTheme();
+  const router = useRouter();
   const navigationTheme = useMemo(() => createNavigationTheme(theme), [theme]);
 
   return (
@@ -29,6 +31,8 @@ function ThemedRootLayout() {
         <Stack
           screenOptions={{
             headerStyle: { backgroundColor: theme.global.background },
+            headerBackVisible: false,
+            headerLeft: ({ canGoBack }) => canGoBack ? <SecondaryBackButton onPress={() => router.back()} /> : null,
             headerTintColor: theme.global.textPrimary,
             contentStyle: { backgroundColor: theme.global.background },
           }}
