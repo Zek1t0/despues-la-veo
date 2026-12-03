@@ -43,6 +43,7 @@ Module._load = function(request, parent, isMain) {
     Platform: { OS: "web" }, Alert: { alert() {} }, Linking: { openURL: async () => {} }, useWindowDimensions: () => ({ width, height: 800 }), StyleSheet: { create: x => x, absoluteFillObject: {} } };
   if (request === "expo-router") return { Stack: { Screen: "Stack.Screen" }, useLocalSearchParams: () => ({ id: "1" }), useRouter: () => ({ push: route => active.navigation.push(route) }) };
   if (request === "@expo/vector-icons") return { Ionicons: "Ionicons" };
+  if (request === "react-native-safe-area-context") return { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
   if (request.endsWith("AppThemeProvider")) return { useAppTheme: () => ({ theme: { global: {}, semantic: {}, structural: {} } }) };
   if (request.endsWith("viewPreferencesRepo")) return { getViewPreference: async () => { personalPreferences++; throw Error('No personal preferences'); }, setViewPreference: async () => { personalPreferences++; throw Error('No personal preferences'); } };
   if (request.endsWith("savedTitlesRepo")) return { getByProviderReference: async () => { throw Error('No personal DB'); }, saveProviderTitle: async () => { throw Error('No personal write'); } };
@@ -97,8 +98,9 @@ async function main(){
     const services={available:true,load:(id,signal)=>{const d=deferred();loads.push({...d,id,signal});return d.promise;},saved:async()=>null,
       save:async input=>{writes.push(input);if(failSave)throw Error('disk');if(saveWait)await saveWait.promise;return 'local-anime';},open:id=>opens.push(id),source:async()=>{}};
     const detail=host(()=>KitsuAnimeDetail({id:route,services}));await detail.flush();route='2';detail.dirty=true;await detail.flush();assert.equal(loads[0].signal.aborted,true);
-    loads[0].resolve(record('1'));await detail.flush();assert.ok(!text(detail.tree).includes('TEST Anime 1'));loads[1].reject(new KitsuError('not-found'));await detail.flush();assert.ok(text(detail.tree).includes('No se encontró'));
-    route='3';detail.dirty=true;await detail.flush();loads[2].reject(new KitsuError('server'));await detail.flush();button(detail.tree,'Reintentar Kitsu').props.onPress();await detail.flush();loads[3].resolve(record('3'));await detail.flush();assert.ok(text(detail.tree).includes('TEST Anime 3'));
+    const detailHeader=()=>nodes(detail.tree).find(n=>n.type?.name==='TitleDetailHeader');
+    loads[0].resolve(record('1'));await detail.flush();assert.equal(detailHeader(),undefined);assert.ok(!text(detail.tree).includes('TEST Anime 1'));loads[1].reject(new KitsuError('not-found'));await detail.flush();assert.ok(text(detail.tree).includes('No se encontró'));
+    route='3';detail.dirty=true;await detail.flush();loads[2].reject(new KitsuError('server'));await detail.flush();button(detail.tree,'Reintentar Kitsu').props.onPress();await detail.flush();loads[3].resolve(record('3'));await detail.flush();assert.equal(detailHeader()?.props.title,'TEST Anime 3');assert.equal(detailHeader()?.props.posterUrl,undefined);
     assert.equal(nodes(detail.tree).some(n=>n.type==='Image'),false);assert.ok(text(detail.tree).includes('Datos: Kitsu'));
     failSave=true;button(detail.tree,'Guardar en Biblioteca').props.onPress();await detail.flush();assert.ok(text(detail.tree).includes('No se pudo guardar'));assert.equal(opens.length,0);
     failSave=false;saveWait=deferred();const save=button(detail.tree,'Guardar en Biblioteca');save.props.onPress();save.props.onPress();await detail.flush();assert.equal(writes.length,2);saveWait.resolve();await detail.flush();assert.deepEqual(opens,['local-anime']);assert.ok(button(detail.tree,'Abrir en Biblioteca'));

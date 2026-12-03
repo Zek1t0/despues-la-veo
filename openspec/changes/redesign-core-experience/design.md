@@ -87,7 +87,7 @@ Cambios respecto de V2: cursor con esquemas y validación reales, membresías me
 
 ### S4 · Seguimiento
 
-Separar origen y alcance, cobertura, presentación, filtros, selección y gestión. Mostrar el contador y operaciones masivas en una barra contextual sobre el inset inferior. Conservar el flujo vigente de marcado individual y sus confirmaciones.
+Separar origen y alcance, cobertura, presentación, filtros, selección y gestión. Mostrar el contador y operaciones masivas en una barra contextual sobre el inset inferior. El marcado individual se inicia en el menú de unidad y conserva las confirmaciones.
 
 Aplicar un margen compartido a acciones de encabezados de ficha. Agrupar Información por datos generales, títulos e idiomas y metadata y procedencia, sin fusionar orígenes ni repetir la sinopsis ya presentada. En la ficha local, mostrar Calificar o la puntuación personal vigente y abrir el mismo editor en una pulsación. Los ajustes afectan el borrador, Guardar confirma y Cancelar conserva la puntuación anterior y devuelve el foco.
 
@@ -97,11 +97,11 @@ En `GranularPreview`, `GranularScreen`, `GranularCoveragePanel` y la ruta units,
 [‹] Título · Episodios/Capítulos                           [⋯]
 [Temporada / volumen / grupo ▾]  [Filtrar]  [Vista]
 4 de 12 estrenados · T2    |    4 marcas · guía parcial
-[Seleccionar]                  [E1 ✓] [E5] … o filas editoriales
-Modo selección · 3 elegidos    [Cancelar] [Marcar / Desmarcar]
+[Filtros ▾] [Vista] [Gestionar ⋯]     [E1 ✓ ⋯] [E5 ⋯]
+3 seleccionadas    [Limpiar] [Marcar / Desmarcar]
 ```
 
-Marcar o desmarcar una unidad en modo normal usa la confirmación individual vigente y comunica el resultado tras commit, conservando fechas existentes cuando aplique y sin asignar Hoy. Acciones de fecha, detalle, edición, retiro y reactivación quedan bajo demanda en un menú accesible sin depender de pulsación larga. Futuros conservan confirmación identificable. El modo Seleccionar mantiene IDs exactos y revisión, con preset de estrenados ordinarios conocidos, exclusiones explícitas, fecha opcional y confirmación antes de aplicar. Revalidar propietario, elegibilidad, revisión y alcance en transacción. Mantener lotes de 500 IDs por confirmación y particiones independientes. Conservar rango de hasta 200, vista previa, coincidencias y recuperación.
+Marcar o desmarcar desde el menú de unidad usa la confirmación individual vigente y comunica el resultado tras commit, conservando fechas existentes cuando aplique y sin asignar Hoy. Acciones de fecha, detalle, edición, retiro y reactivación quedan bajo demanda en un menú accesible sin depender de pulsación larga. Futuros conservan confirmación identificable. La selección provisional al pulsar el cuerpo mantiene IDs exactos y revisión, con preset de estrenados ordinarios conocidos, exclusiones explícitas, fecha opcional y confirmación antes de aplicar. Revalidar propietario, elegibilidad, revisión y alcance en transacción. Mantener lotes de 500 IDs por confirmación y particiones independientes. Conservar rango de hasta 200, vista previa, coincidencias y recuperación.
 
 Actualizar índice/temporada es explícito desde el contexto pertinente. Mostrar cobertura solo por denominador acreditado o lista manual rotulada. Parcial, obsoleta, contradicción o vacío muestran conteos sin porcentaje editorial. Distinguir futuras, especiales, retiradas y marcas externas. Conservar vencimiento a siete días, reevaluación incluso si vence durante la jornada y al volver a primer plano con la separación Web/AppState del hotfix. La acreditación real TMDB queda pendiente.
 
@@ -120,9 +120,13 @@ Cada checkpoint entrega recorrido, comparación con V2 y brief, capturas TEST id
 ## Migration Plan
 
 Entregar en orden S1–S5 y revertir por superficie si falla un checkpoint. Conservar SQLite v10 y Backup v11 con migraciones previas intactas. La reversión de tema vuelve a resolver los IDs con el catálogo anterior. No requiere migrar SQLite ni reescribir backups. La reversión de navegación se apoya en las rutas conservadas. Ninguna prueba usa biblioteca personal.
+## Refinamiento final S5
+
+En ficha, Estado abre un selector anclado a su disparador en el flujo de foco y las secciones usan pestañas con indicador inferior. La ficha presenta el agregado granular y enlaza al seguimiento, donde se edita el cursor en un bloque independiente. Sin ruta granular se conserva el editor en Mi registro. El seguimiento separa origen y alcance de una barra compacta de filtros, vista y gestión. Las tarjetas contienen el menú individual, con revelación explícita de sinopsis y arte. Las unidades de un grupo manual eliminado pasan a Sin grupo mediante la misma transacción que elimina el grupo y actualiza la revisión del propietario.
+
 ## Change posterior
 
-Reconsiderar el diseño de la selección múltiple de episodios y capítulos. Evaluar opciones para simplificar el marcado individual, las confirmaciones, la selección por lotes y la barra contextual. Las decisiones de interacción quedan para ese change.
+Evaluar la acción **Marcar entre seleccionados** en seguimiento granular. Requiere al menos dos unidades elegibles seleccionadas y marca las unidades existentes del alcance correspondiente dentro del intervalo inclusivo entre los extremos. El estado de las unidades exteriores se conserva. Evaluar una acción equivalente para desmarcar intervalos y preservar las restricciones y protecciones vigentes de las operaciones granulares.
 
 Rediseñar Etiquetas y Colecciones con collages que cubran su superficie, composición según arte disponible y placeholders solo cuando sean necesarios. Rediseñar también las pantallas internas de Recomendaciones, Actividad y Ajustes.
 

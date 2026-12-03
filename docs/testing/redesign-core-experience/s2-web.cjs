@@ -56,7 +56,7 @@ function start(file,args,env){
   await wait(()=>evaluate(`(()=>{
     const dialogs = document.querySelectorAll('[aria-modal="true"]');
     const scope = dialogs[dialogs.length - 1] || document;
-    const target = [...scope.querySelectorAll('[role=button],[role=checkbox],button')]
+    const target = [...scope.querySelectorAll('[role=button],[role=checkbox],[role=tab],[role=menuitem],button')]
       .find(e => e.getClientRects().length && (e.getAttribute('aria-label') || e.textContent.trim()) === ${JSON.stringify(label)});
     if (!target || target.getAttribute('aria-disabled') === 'true') return false;
     target.scrollIntoView({block:'nearest'});
@@ -88,9 +88,9 @@ function start(file,args,env){
      await click('Película, serie o video');
      await click('Guardar');
      await wait(()=>evaluate("location.pathname.startsWith('/title/')"),'ficha persistida');
-     await click('Mi registro');
+     await click('Cambiar estado: Planeado');
      await click('Viendo');
-     await wait(()=>evaluate("[...document.querySelectorAll('[role=button]')].some(node=>node.textContent.trim()==='Viendo' && getComputedStyle(node).backgroundColor==='rgb(64, 52, 91)')"),'estado confirmado en ficha');
+     await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Cambiar estado: Viendo\"]')"),'estado confirmado en ficha');
      await back();
      await pathname('/biblioteca');
      await wait(()=>evaluate(`[...document.querySelectorAll('[data-testid="library-resume-carousel"] [aria-label]')]

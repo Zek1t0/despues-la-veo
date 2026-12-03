@@ -112,7 +112,7 @@ for (const scheme of ["dark", "light"]) {
       for (const [variant, selected] of [["primary"], ["secondary"], ["quiet"], ["link"], ["danger"], ["secondary", true]]) {
         const button = OrganizationButton({ label: "Ejemplo", variant, selected, onPress() {} });
         const style = button.props.style({ pressed: false });
-        const color = button.props.children.at(-1).props.style[1].color;
+        const color = button.props.children.find(child => child?.props?.children === "Ejemplo").props.style[1].color;
         assert.ok(style.minHeight >= 48);
         for (const host of hosts) {
           const fill = style.backgroundColor === "transparent" ? host : style.backgroundColor;

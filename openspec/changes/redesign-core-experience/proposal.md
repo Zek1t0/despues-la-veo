@@ -24,6 +24,10 @@ La aceptación física de Android mostró que la navegación, las fichas y el se
 - `personal-collections` — acceso directo desde Biblioteca y desde la ficha.
 - `granular-episodic-tracking` — presentación inicial por formato, selección y acciones individuales.
 
+## Refinamiento final S5
+
+R01–R08 consolidan el estado desplegable, la navegación por pestañas, la edición del cursor en seguimiento, el resumen compacto, los selectores y las tarjetas de unidades, la selección provisional predeterminada y la eliminación transaccional de grupos manuales. El corpus TEST de 5.000 unidades se abre desde revisión sin cambiar el máximo de 200 por rango.
+
 ## Impact
 
 Afecta rutas Expo Router, tema, componentes de presentación y consumidores de lecturas locales. SQLite v10, Backup v11, dependencias, identidad universal, gates, credenciales y transacciones conservan sus contratos. Los riesgos principales son confundir cursor con marcas, perder contexto al volver, aplicar un lote obsoleto o cambiar el significado de una preferencia restaurada. Los checkpoints aíslan los cambios visuales y de navegación para permitir revertirlos sin migraciones de datos.

@@ -13,6 +13,7 @@ useState(initial){const h=active,i=h.cursor++;if(!(i in h.slots))h.slots[i]=init
 useRef(initial){const h=active,i=h.cursor++;return h.slots[i]??={current:initial}},
 useEffect(effect,deps){const h=active,i=h.cursor++,old=h.slots[i];if(!old||deps.some((d,n)=>!Object.is(d,old.deps[n]))){h.slots[i]={deps};h.effects.push(effect)}}};
 const load=Module._load;Module._load=function(request,parent,main){
+ if(request.endsWith('/organization/OrganizationUI'))return {OrganizationButton:'OrganizationButton',OrganizationInput:'OrganizationInput',OrganizationText:'OrganizationText'};
  if(request==='react')return react;
  if(request==='react-native')return Object.fromEntries(['ActivityIndicator','Pressable','ScrollView','Text','TextInput','View'].map(n=>[n,n]));
  if(request==='react-native-safe-area-context')return{useSafeAreaInsets:()=>({bottom:0})};
@@ -21,10 +22,10 @@ const load=Module._load;Module._load=function(request,parent,main){
 };
 const {ManualEntryForm}=require('../../../src/components/ManualEntryForm.tsx');Module._load=load;
 function nodes(v,r=[]){if(Array.isArray(v))v.forEach(x=>nodes(x,r));else if(v?.props){r.push(v);nodes(v.props.children,r)}return r}
-function text(v){return Array.isArray(v)?v.map(text).join(' '):v?.props?text(v.props.children):typeof v==='string'?v:''}
+function text(v){return Array.isArray(v)?v.map(text).join(' '):v?.props?(v.type==='OrganizationButton'?v.props.label:text(v.props.children)):typeof v==='string'?v:''}
 function host(services){return{slots:[],cursor:0,effects:[],dirty:true,tree:null,
  async flush(){for(let i=0;i<15;i++){if(this.dirty){active=this;this.cursor=0;this.dirty=false;this.tree=ManualEntryForm({id:'manual',services});this.effects.splice(0).forEach(e=>e())}await new Promise(setImmediate)}assert.equal(this.dirty,false)},
- async click(label){const button=nodes(this.tree).find(n=>n.type==='Pressable'&&text(n)===label);assert.ok(button,label);assert.ok(!button.props.disabled);button.props.onPress();await this.flush()}}}
+ async click(label){const button=nodes(this.tree).find(n=>(n.type==='Pressable'||n.type==='OrganizationButton')&&text(n)===label);assert.ok(button,label);assert.ok(!button.props.disabled);button.props.onPress();await this.flush()}}}
 (async()=>{
  const f=fixture();try{
   createV6(f);await schema.evolveDatabaseSchema(f.db,6);

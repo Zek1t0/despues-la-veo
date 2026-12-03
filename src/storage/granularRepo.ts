@@ -104,6 +104,21 @@ export function saveGranularGroup(input: Identity & { kind: "manual" | "season" 
   });
 }
 
+export function deleteManualGranularGroup(owner: string, groupId: string, expectedRevision: number, db?: ProgressDatabase) {
+  return mutation(owner, db, async connection => {
+    const id = granularUuid(groupId);
+    if ((await state(connection, owner)).revision !== expectedRevision) conflict();
+    const group = await connection.getFirstAsync(
+      `SELECT 1 FROM granular_groups g WHERE g.owner_id=? AND g.id=?
+        AND NOT EXISTS (SELECT 1 FROM granular_group_references r WHERE r.owner_id=g.owner_id AND r.entity_id=g.id)`, owner, id);
+    if (!group) conflict();
+    await connection.runAsync("UPDATE granular_units SET group_id=NULL WHERE owner_id=? AND group_id=?", owner, id);
+    await connection.runAsync("DELETE FROM granular_groups WHERE owner_id=? AND id=?", owner, id);
+    await touch(connection, owner);
+    return { value: undefined, changed: true };
+  });
+}
+
 export function saveGranularUnit(input: UnitInput, expectedRevision: number, db?: ProgressDatabase) {
   return mutation(input.ownerId, db, async connection => {
     const classification = await getProgressClassificationWithDb(connection, input.ownerId);

@@ -57,7 +57,7 @@ function start(file,args,env){
   await wait(()=>evaluate(`(()=>{
     const dialogs = document.querySelectorAll('[aria-modal="true"]');
     const scope = dialogs[dialogs.length - 1] || document;
-    const target = [...scope.querySelectorAll('[role=button],[role=checkbox],button')]
+    const target = [...scope.querySelectorAll('[role=button],[role=checkbox],[role=tab],[role=menuitem],button')]
       .find(e => e.getClientRects().length && (e.getAttribute('aria-label') || e.textContent.trim()) === ${JSON.stringify(label)});
     if (!target || target.getAttribute('aria-disabled') === 'true') return false;
     target.scrollIntoView({block:'nearest'});
@@ -68,6 +68,40 @@ function start(file,args,env){
  };
  const size=(width,height)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  const capture=async name=>fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
+ async function checkTabGeometry(fixture) {
+   for (const [width, scale] of [[320,100],[320,200],[390,100],[390,200],[1280,100]]) {
+     await size(width, 950);
+     await evaluate(`(() => {
+       const bar=document.querySelector("[data-testid=detail-section-tabs]");
+       bar.scrollIntoView({block:"center"});
+       window.tabLabelStyles=[...bar.querySelectorAll("div")].filter(el=>el.childNodes.length===1&&el.firstChild.nodeType===3).map(el=>[el,el.style.fontSize,el.style.lineHeight]);
+       if (${scale}===200) for(const [el] of window.tabLabelStyles){
+         const {fontSize,lineHeight}=getComputedStyle(el);
+         el.style.fontSize=parseFloat(fontSize)*2+"px"; el.style.lineHeight=parseFloat(lineHeight)*2+"px";
+       }
+     })()`);
+     const orientation = await wait(()=>evaluate(`(() => {
+       const bar=document.querySelector("[data-testid=detail-section-tabs]"), tabs=[...bar.querySelectorAll("[role=tab]")];
+       const orientation=bar.getAttribute("aria-orientation");
+       if (${scale}===100 && orientation!=="horizontal" || ${fixture==="local"&&width===320&&scale===200} && orientation!=="vertical") return false;
+       const labels=tabs.map(tab=>{const range=document.createRange(); range.selectNodeContents(tab); return range.getBoundingClientRect();});
+       if (!labels.every((r,i)=>{const b=tabs[i].getBoundingClientRect(); return r.width>0&&r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1;})) return false;
+       if (labels.some((r,i)=>labels.slice(i+1).some(b=>r.left<b.right&&r.right>b.left&&r.top<b.bottom&&r.bottom>b.top))) return false;
+       return orientation;
+     })()`),fixture+" tabs "+width+" "+scale+" %");
+     if (orientation==="vertical") {
+       await click("Resumen");
+       for (const [key,code,label] of [["ArrowDown",40,fixture==="local"?"Mi registro":"Información"],["ArrowUp",38,"Resumen"]]) {
+         await cdp("Input.dispatchKeyEvent",{type:"keyDown",key,code:key,windowsVirtualKeyCode:code});
+         await cdp("Input.dispatchKeyEvent",{type:"keyUp",key,code:key,windowsVirtualKeyCode:code});
+         await wait(()=>evaluate(`document.activeElement?.getAttribute("aria-label")===${JSON.stringify(label)} && document.activeElement?.getAttribute("aria-selected")==="true"`),label+" por "+key);
+       }
+     }
+     await capture(`pestanas-${fixture}-${width}-${scale}`);
+     await evaluate("for(const [el,font,line] of window.tabLabelStyles){el.style.fontSize=font;el.style.lineHeight=line;}");
+   }
+   await size(390,1050);
+ }
  const focus = label => evaluate(`[...document.querySelectorAll('[aria-label]')].find(node => node.getAttribute('aria-label') === ${JSON.stringify(label)})?.scrollIntoView({block:'center'})`);
  const hasText = text => evaluate(`document.body.innerText.includes(${JSON.stringify(text)})`);
  await cdp('Page.enable');
@@ -103,15 +137,13 @@ function start(file,args,env){
    await wait(()=>evaluate("location.pathname.startsWith('/title/')"),'ficha persistida');
    await has('Sinopsis local de una serie sintética.');
    await capture('local-resumen-serie-390');
+   await checkTabGeometry('local');
+   assert.equal(await hasText('Última posición manual'),false);
+   await click('Ver episodios');
+   await wait(()=>evaluate("location.pathname.endsWith('/units')"),'ruta dedicada de episodios');
    await click('Registrar progreso');
    await click('Episodio continuo');
    await fill('Último episodio','0');
-   await click('Información');
-   assert.ok(await evaluate("!!document.querySelector('[aria-label=\"Último episodio\"]').closest('[aria-hidden=true]')"));
-   assert.equal(await evaluate("document.querySelector('[aria-label=\"Último episodio\"]').getClientRects().length"),0);
-   await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-   await click('Resumen');
-   assert.equal(await evaluate("document.querySelector('[aria-label=\"Último episodio\"]').value"),'0');
    await capture('editor-episodio-cero-390');
    await click('Guardar progreso');
    const confirmedZero = () => evaluate(`[...document.querySelectorAll('[aria-label]')].some(node=>
@@ -123,9 +155,22 @@ function start(file,args,env){
    assert.equal(await evaluate("document.querySelector('[aria-label=\"Último episodio\"]').value"),'');
    await click('Cancelar');
    assert.equal(await confirmedZero(),true);
+   await click('Volver');
+   await has('Sinopsis local de una serie sintética.');
    await click('Cambiar estado: Planeado');
-   await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Estado'"),'foco Estado');
-   await click('Resumen');
+   await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Planeado'"),'foco del estado actual');
+   await capture('s5-r02-estado-desplegable-390');
+   const nextState=await evaluate("[...document.querySelectorAll('[role=menuitem]')].find(e=>e.getAttribute('aria-label')!=='Planeado').getAttribute('aria-label')");
+   await click(nextState);
+   await wait(()=>evaluate('document.activeElement.getAttribute("aria-label")==='+JSON.stringify('Cambiar estado: '+nextState)),'estado confirmado y foco restaurado');
+   assert.equal(await evaluate("document.querySelector('[data-testid=detail-section-tabs] [role=tab][aria-selected=true]').getAttribute('aria-label')"),'Resumen');
+   await capture('s5-r03-pestanas-resumen-390');
+   const tabSelected = label => evaluate('document.querySelector("[data-testid=detail-section-tabs] [role=tab][aria-selected=true]")?.getAttribute("aria-label")==='+JSON.stringify(label));
+   await evaluate("document.querySelector('[data-testid=detail-section-tabs] [aria-label=Resumen]').focus()");
+   for(const [key,label,code] of [['ArrowRight','Mi registro',39],['End','Información',35],['Home','Resumen',36]]){
+     for(const eventType of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type:eventType,key,code:key,windowsVirtualKeyCode:code});
+     await wait(()=>tabSelected(label),'pestaña por teclado: '+label);
+   }
    await click('Calificar');
    await wait(()=>evaluate("document.activeElement.getAttribute('aria-label')==='Tu puntuación'"),'foco Puntuación');
    if (process.env.REDESIGN_S4_CHECK==='1') {
@@ -166,6 +211,21 @@ function start(file,args,env){
    }
    await click('Mi registro');
    await fill('Notas','Borrador TEST de notas');
+   if (process.env.REDESIGN_S5_AX==='1') {
+     const hasNotes = async () => (await cdp('Accessibility.getFullAXTree')).nodes
+       .some(node=>!node.ignored && node.role?.value==='textbox' && node.name?.value==='Notas');
+     assert.equal(await hasNotes(),true,'Notas expuestas en Mi registro');
+     await size(390,440);
+     await evaluate("document.querySelector('[aria-label=Notas]').scrollIntoView({block:'center'})");
+     await capture('s5-notas-foco-390-altura-reducida');
+     await click('Resumen');
+     assert.equal(await hasNotes(),false,'El borrador oculto sale del árbol accesible');
+     await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+     await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+     assert.equal(await evaluate("document.activeElement.closest('[aria-hidden=true]')===null"),true);
+     await click('Mi registro');
+     assert.equal(await hasNotes(),true,'Notas vuelve al árbol al abrir Mi registro');
+   }
    await click('Resumen');
    await click('Mi registro');
    assert.equal(await evaluate("document.querySelector('[aria-label=Notas]').value"),'Borrador TEST de notas');
@@ -214,39 +274,45 @@ function start(file,args,env){
    await wait(()=>evaluate("location.pathname.startsWith('/title/')"),'ficha manga persistida');
    await click('Ver capítulos');
    await wait(()=>evaluate("location.pathname.endsWith('/units')"),'seguimiento de manga');
-   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Habilitar seguimiento granular\"],[aria-label=\"Agregar unidad\"]')"),'controles granulares');
+   await wait(()=>evaluate("!!document.querySelector('[aria-label=\"Habilitar seguimiento granular\"],[aria-label=\"Gestionar inventario\"]')"),'controles granulares');
    if (await evaluate("!!document.querySelector('[aria-label=\"Habilitar seguimiento granular\"]')")) await click('Habilitar seguimiento granular');
+   await click('Gestionar inventario');
    await click('Agregar unidad');
    await fill('Número','2');
    await click('Guardar');
-   const mark = await wait(()=>evaluate("[...document.querySelectorAll('[aria-label]')].map(e=>e.getAttribute('aria-label')).find(x=>x.startsWith('Marcar Cap.'))"),'marcar capítulo manual');
-   await click(mark);
+   await click('Opciones de Cap. 2');
+   await click('Marcar');
    await click('Confirmar lote');
    await has('1 unidad confirmada.');
    await click('Volver');
-   await has('Marcado');
+   await has('1 de 1 leídos');
    await capture('local-manga-solo-marcas-390');
+   await click('Ver capítulos');
    await click('Activar seguimiento manual');
    await click('Capítulo decimal');
    await fill('Último capítulo','042,500');
    await capture('editor-manga-decimal-390');
    await click('Guardar progreso');
    await has('42.5');
-   await capture('local-manga-cursor-y-marcas-390');
+   await has('1 de 1 leídos');
+   await capture('seguimiento-manga-cursor-y-marcas-390');
    await click('Más opciones de progreso');
    await click('Restablecer');
    await click('Confirmar restablecimiento');
    await has('Progreso restablecido');
-   await has('Marcado');
-   await capture('local-manga-cursor-restablecido-y-marcas-390');
+   await has('1 de 1 leídos');
+   await capture('seguimiento-manga-cursor-restablecido-y-marcas-390');
    await click('Activar seguimiento manual');
    await click('Capítulo decimal');
    await fill('Último capítulo','3');
    await click('Guardar progreso');
+   await has('Capítulo 3');
+   await click('Volver');
    await click('Editar título');
    await click('One-shot');
    await click('Guardar');
    await click('Conservar progreso y guardar');
+   await click('Mi registro');
    await has('La clasificación actual no coincide con esta posición.');
    await capture('local-cursor-incompatible-390');
    const formats = [
@@ -281,6 +347,7 @@ function start(file,args,env){
    await click('Abrir ficha Kitsu TEST');
    await has('Información');
    await capture('remota-kitsu-resumen-390');
+   await checkTabGeometry('remota');
    await click('Información');
    await has('Datos: Kitsu');
    await capture('remota-kitsu-informacion-390');

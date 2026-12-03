@@ -6,7 +6,7 @@ const {parseLibraryBackup}=require('../../../src/core/libraryBackup.ts');
 const {getLibraryBackupExportData}=require('../../../src/storage/libraryBackupExport.ts');
 const {mergeLibraryBackup}=require('../../../src/storage/savedTitlesRepo.ts');
 const {applyGranularConflict,readGranularBackup}=require('../../../src/storage/granularBackup.ts');
-const {setGranularEnabled,saveGranularGroup,saveGranularUnit,listGranularUnits,setGranularDecisions,retireGranularUnit}=require('../../../src/storage/granularRepo.ts');
+const {setGranularEnabled,saveGranularGroup,deleteManualGranularGroup,saveGranularUnit,listGranularUnits,setGranularDecisions,retireGranularUnit}=require('../../../src/storage/granularRepo.ts');
 const {downloadGranularGuide,readGranularGuide,GUIDE_VALIDITY_MS}=require('../../../src/storage/granularInventory.ts');
 const {readGranularScreen}=require('../../../src/storage/granularPresentationRepo.ts');
 const {libraryPresentationRevision}=require('../../../src/storage/libraryInvalidation.ts');
@@ -25,6 +25,29 @@ async function seed(db,owner,coordinate,groupId=null){
  const id=randomUUID(), page=await listGranularUnits(owner,1,null,db);
  await saveGranularUnit({id,ownerId:owner,groupId,coordinate,label:null},page.revision,db);
  return id;
+}
+async function removedGroupRoundTrip() {
+ const source=fixture(), restored=fixture();
+ const owner='tmdb', groupId=randomUUID();
+ const revision=()=>listGranularUnits(owner,1,null,source.db).then(page=>page.revision);
+ try {
+  createV6(source);
+  await evolveDatabaseSchema(source.db,6);
+  await evolveDatabaseSchema(restored.db,0);
+  await saveGranularGroup({ownerId:owner,id:groupId,kind:'season',label:'Grupo TEST'},await revision(),source.db);
+  const unitId=await seed(source.db,owner,{mode:'episode',episode:21},groupId);
+  await setGranularDecisions(owner,await revision(),[{unitId,expectedRevision:null,marked:true,consumedOn:'2024-02-29'}],source.db,now);
+  const original=await snapshot(source.db);
+  await deleteManualGranularGroup(owner,groupId,await revision(),source.db);
+  const detached=await snapshot(source.db);
+  assert.equal(detached.version,11);
+  assert.deepEqual(detached.granular.groups,[]);
+  assert.deepEqual(detached.granular.units,[{...original.granular.units[0],groupId:null}]);
+  assert.deepEqual(detached.granular.decisions,original.granular.decisions);
+  assert.deepEqual((await merge(detached,restored.db)).granular.issues,[]);
+  assert.deepEqual((await snapshot(restored.db)).granular,detached.granular);
+  console.log('PASS S5 R07 Backup v11: unidad, marca y fecha tras eliminar grupo y restaurar.');
+ } finally {source.close();restored.close();}
 }
 async function cachedRestoration() {
  const local=fixture();
@@ -256,4 +279,4 @@ async function main(){
   console.log('PASS S4 v11: integridad, round trip, remapeo de referencias, conflictos y rollback.');
  }finally{a.close();b.close();collision.close();}
 }
-main().then(cachedRestoration).then(()=>console.log("PASS S4 revisión: caché, 15 unidades, T2, filtros, decisiones y referencias aisladas.")).catch(error=>{console.error(error);process.exitCode=1;});
+main().then(cachedRestoration).then(removedGroupRoundTrip).then(()=>console.log("PASS S4 revisión: caché, 15 unidades, T2, filtros, decisiones y referencias aisladas.")).catch(error=>{console.error(error);process.exitCode=1;});

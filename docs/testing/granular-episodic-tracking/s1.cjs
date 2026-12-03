@@ -115,6 +115,51 @@ async function verifyBatchBoundary(f) {
   console.log('PASS S1 revisión: lote 500, reintento, desmarcado, límite 501, rollback e invalidación.');
 }
 
+async function verifyGroupRemoval(f) {
+  const ownerId = 'tmdb';
+  const classification = await progress.getProgressClassificationWithDb(f.db,ownerId);
+  await progress.setPersonalProgress({itemId:ownerId,expected:null,expectedClassification:classification,position:season(21)},f.db,100);
+  const groupId = randomUUID();
+  const group = { ownerId, id:groupId, kind:'season', label:'Temporada TEST eliminable' };
+  await repo.saveGranularGroup(group,await revision(f,ownerId),f.db);
+  const populated = await add(f,ownerId,season(999),{groupId,
+    reference:{provider:'tmdb',parentNamespace:'tv',parentId:'1',namespace:'episode',externalId:'999'}});
+  await repo.setGranularDecisions(ownerId,await revision(f,ownerId),
+    [{unitId:populated,expectedRevision:null,marked:true,consumedOn:'2024-02-29'}], f.db);
+  const snapshot = () => ({
+    units:inspect(f,'SELECT * FROM granular_units WHERE id=?',populated).map(row=>({...row})),
+    groups:inspect(f,'SELECT * FROM granular_groups WHERE id=?',groupId),
+    references:inspect(f,'SELECT * FROM granular_unit_references WHERE entity_id=?',populated),
+    decisions:inspect(f,'SELECT * FROM granular_decisions WHERE unit_id=?',populated),
+    cursor:inspect(f,'SELECT * FROM personal_title_progress'),
+  });
+  const initial = snapshot(), expected = await revision(f,ownerId);
+  const invalidation = libraryPresentationRevision();
+  await assert.rejects(repo.deleteManualGranularGroup(ownerId,groupId,expected-1,f.db),/revisión/);
+  const run = f.db.runAsync;
+  f.db.runAsync = (sql,...params) => {
+    if (sql.startsWith('DELETE FROM granular_groups')) throw Error('TEST fallo después de mover unidades');
+    return run(sql,...params);
+  };
+  try {
+    await assert.rejects(repo.deleteManualGranularGroup(ownerId,groupId,expected,f.db),/TEST fallo/);
+  } finally { f.db.runAsync = run; }
+  assert.deepEqual(snapshot(),initial);
+  assert.equal(await revision(f,ownerId),expected);
+  assert.equal(libraryPresentationRevision(),invalidation);
+  await repo.deleteManualGranularGroup(ownerId,groupId,expected,f.db);
+  assert.deepEqual(snapshot(),{...initial,groups:[],units:[{...initial.units[0],group_id:null}]});
+  assert.equal(await revision(f,ownerId),expected+1);
+  const emptyId = randomUUID();
+  await repo.saveGranularGroup({...group,id:emptyId},await revision(f,ownerId),f.db);
+  await repo.deleteManualGranularGroup(ownerId,emptyId,await revision(f,ownerId),f.db);
+  assert.deepEqual(inspect(f,'SELECT * FROM granular_groups WHERE id=?',emptyId),[]);
+  const providerId = randomUUID();
+  await repo.saveGranularGroup({...group,id:providerId,
+    reference:{provider:'tmdb',parentNamespace:'tv',parentId:'1',namespace:'season',externalId:'999'}},await revision(f,ownerId),f.db);
+  await assert.rejects(repo.deleteManualGranularGroup(ownerId,providerId,await revision(f,ownerId),f.db),/revisión/);
+}
+
 async function main() {
   const empty = open();
   await evolve(empty);
@@ -258,6 +303,10 @@ async function main() {
   assert.equal(inspect(reopened,"SELECT * FROM granular_units WHERE owner_id='mu'").length,8);
   assert.deepEqual(inspect(reopened,'PRAGMA foreign_key_check'),[]);
   await verifyBatchBoundary(reopened);
+  const removalFixture = open();
+  createV6(removalFixture);
+  await evolve(removalFixture);
+  await verifyGroupRemoval(removalFixture);
   console.log('PASS S1: migración nueva/histórica/v9, rollback, identidad, orden, concurrencia, offline y aislamiento.');
 }
 main().catch(error=>{ console.error(error); process.exitCode=1; }).finally(()=>{ for(const f of fixtures) f.close(); });

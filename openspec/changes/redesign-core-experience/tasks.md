@@ -21,13 +21,15 @@
 ## 4. S4 · Seguimiento granular
 
 - [x] 4.1 Agrupar Información editorial y ajustar margen seguro de proveedores. Integrar selector de alcance, filtros, menú y presentaciones virtualizadas. Probar listas de 12, 100, 1.000 y 5.000 unidades, huecos, capítulos decimales, lector y foco.
-- [x] 4.2 Conservar el marcado individual vigente e integrar la barra contextual de selección explícita y el acceso Calificar al editor existente. Verificar futuro, fechas opcionales, doble pulsación, revisión obsoleta, 501 IDs, fallo en segunda partición y exclusiones del preset.
+- [x] 4.2 Conservar el marcado individual vigente e integrar la barra contextual para selección provisional y el acceso Calificar al editor existente. Verificar futuro, fechas opcionales, doble pulsación, revisión obsoleta, 501 IDs, fallo en segunda partición y exclusiones del preset.
 - [x] 4.3 Integrar acciones manuales y actualización explícita de guía. Probar rangos de 200, coincidencias, retiro/reactivación y cobertura acreditada, parcial, manual, obsoleta y sin inventario. Verificar vencimiento al cruzar las siete jornadas y reevaluación local en primer plano.
 - [x] 4.4 Presentar capturas S4 de ambas vistas, fechas, selección y confirmaciones. Registrar revisión externa y obtener aprobación antes de cerrar S4.
 
 ## 5. S5 · Regresión y aceptación
 
-- [ ] 5.1 Ejecutar TypeScript y regresiones de identidad, persistencia, concurrencia, proveedores, cursor, granular, Colecciones, Inbox y restauración v1–v11 con bases TEST aisladas. Confirmar SQLite v10 y Backup v11.
-- [ ] 5.2 Comparar capturas a 320 y 390, claro/oscuro, teclado abierto y cerrado donde aplique, y escritorio. Revisar navegación y accesibilidad Web con teclado, foco y lector de pantalla.
-- [ ] 5.3 Verificar físicamente Android instalado con gestos y tres botones, TalkBack, fuente ampliada real y arranque offline con bundle instalado. Registrar acreditación TMDB real por separado y dejar explícitas las verificaciones pendientes.
-- [ ] 5.4 Presentar evidencia final y diferencias respecto de V2 y brief, solicitar revisión externa y obtener aceptación del usuario antes de dar S5 por cerrado.
+Refinamiento final R01–R08: acceso TEST de 5.000, estado desplegable, pestañas, traslado de cursor, resumen y controles compactos, selección provisional, eliminación de grupos manuales y tarjetas con revelación expresa. Revalidar la cobertura automatizada afectada antes de la aceptación final.
+
+- [x] 5.1 Ejecutar TypeScript y regresiones de identidad, persistencia, concurrencia, proveedores, cursor, granular, Colecciones, Inbox y restauración v1–v11 con bases TEST aisladas. Confirmar SQLite v10 y Backup v11.
+- [x] 5.2 Comparar capturas a 320 y 390, claro/oscuro, teclado abierto y cerrado donde aplique, y escritorio. Revisar navegación y accesibilidad Web con teclado, foco y lector de pantalla.
+- [x] 5.3 Verificar físicamente Android instalado con gestos y tres botones, TalkBack, fuente ampliada real y arranque offline con bundle instalado. Registrar acreditación TMDB real por separado y dejar explícitas las verificaciones pendientes.
+- [x] 5.4 Presentar evidencia final y diferencias respecto de V2 y brief, solicitar revisión externa y obtener aceptación del usuario antes de dar S5 por cerrado.

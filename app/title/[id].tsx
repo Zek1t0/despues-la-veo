@@ -1,8 +1,9 @@
+import { OptionMenu } from "../../src/components/organization/OptionMenu";
 import { GranularPreview, granularTitleEligible } from "../../src/components/granular/GranularPreview";
 import { OrganizationButton, OrganizationInput } from "../../src/components/organization/OrganizationUI";
 import { PersonalProgressSection } from "../../src/components/progress/PersonalProgressSection";
 import type { ProgressIntent } from "../../src/storage/personalProgressRepo";
-import { progressEligibility, type PersonalProgress } from "../../src/core/personalProgress";
+import type { PersonalProgress } from "../../src/core/personalProgress";
 import { radius, space, type } from "../../src/theme/presentation";
 import { savedContentVisible } from "../../src/core/sensitiveContent";
 import { activeMetadataDocument } from "../../src/core/mediaMetadataState";
@@ -101,46 +102,6 @@ function formatUpdatedAt(value: number): string | null {
   }
 }
 
-function Chip({
-  label,
-  active,
-  onPress,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-}) {
-  const { theme } = useAppTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      focusable
-      onPress={onPress}
-      style={{
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: 44,
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 999,
-        backgroundColor: active ? theme.global.selectedSurface : theme.global.surfaceSecondary,
-        borderWidth: 1,
-        borderColor: active ? theme.global.selectedBorder : theme.global.borderStrong,
-      }}
-    >
-      <Text
-        style={{
-          color: active ? theme.global.selectedForeground : theme.global.textPrimary,
-          fontWeight: active ? "900" : "700",
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 function TagPill({ tag, onRemove }: { tag: string; onRemove: () => void }) {
   const { theme } = useAppTheme();
   return (
@@ -233,21 +194,22 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
   const [section, setSection] = useState<DetailSection>("summary");
   const scroll = useRef<ScrollView>(null);
-  const statusTarget = useRef<View>(null);
   const ratingTarget = useRef<View>(null);
   const ratingTrigger = useRef<View>(null);
   const ratingOrigin = useRef<DetailSection>("summary");
   const [ratingDraft, setRatingDraft] = useState<{ value: PersonalRating } | null>(null);
   const ratingSaveLock = useRef(false);
-  const [quickTarget, setQuickTarget] = useState<{ kind: "status" | "rating" } | null>(null);
+  const statusSaveLock = useRef(false);
+  const [savingStatus,setSavingStatus]=useState(false);
+  const [quickTarget, setQuickTarget] = useState(false);
   useEffect(() => {
     setRatingDraft(null);
-    setQuickTarget(null);
+    setQuickTarget(false);
   }, [id]);
   useEffect(() => {
     if (section !== "personal" || !quickTarget) return;
     const frame = requestAnimationFrame(() => {
-      const target = (quickTarget.kind === "status" ? statusTarget : ratingTarget).current;
+      const target = ratingTarget.current;
       const scroller = scroll.current;
       if (!target || !scroller) return;
       if (Platform.OS === "web") {
@@ -266,13 +228,13 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
     });
     return () => cancelAnimationFrame(frame);
   }, [quickTarget, section]);
-  const openPersonalControl = (kind: "status" | "rating") => {
-    if (kind === "rating" && !ratingDraft) {
+  const openRating = () => {
+    if (!ratingDraft) {
       ratingOrigin.current = section;
       setRatingDraft({ value: item?.personalRating ?? INITIAL_PERSONAL_RATING });
     }
     setSection("personal");
-    setQuickTarget({ kind });
+    setQuickTarget(true);
   };
   const [focused, setFocused] = useState(true);
   const [loading, setLoading] = useState(true);
@@ -496,7 +458,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
   function closeRatingEditor() {
     setRatingDraft(null);
-    setQuickTarget(null);
+    setQuickTarget(false);
     setSection(ratingOrigin.current);
     requestAnimationFrame(() => {
       const trigger = ratingTrigger.current;
@@ -587,11 +549,13 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
   const setStatus = useCallback(
     async (status: TitleStatus) => {
+      if (statusSaveLock.current) return;
+      statusSaveLock.current = true; setSavingStatus(true);
       try {
         await save({ status });
       } catch (e: any) {
         Alert.alert("Error", e?.message ?? "No se pudo guardar el estado.");
-      }
+      } finally { statusSaveLock.current = false; setSavingStatus(false); }
     },
     [save]
   );
@@ -794,35 +758,27 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         </Pressable>}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          <OrganizationButton label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`}
-            onPress={() => openPersonalControl("status")} icon="chevron-down" />
-          <OrganizationButton label={item.personalRating == null ? "Calificar" : formatPersonalRating(item.personalRating)} accessibilityLabel={item.personalRating == null ? "Calificar" : `Puntuación personal: ${formatPersonalRating(item.personalRating)} de 10`} icon="star-outline" buttonRef={ratingTrigger} onPress={() => openPersonalControl("rating")} />
+          <View style={{ flexGrow: 1, flexBasis: 140, minWidth: 0 }}><OptionMenu stretch title="Estado" label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`} icon="chevron-down"
+            options={STATUS_VALUES.map(value => ({ label: titleStatusLabel(value, item.medium), selected: item.status === value, disabled: savingStatus,
+              onPress: () => { if (item.status !== value) void setStatus(value); } }))} /></View>
+          <OrganizationButton label={item.personalRating == null ? "Calificar" : formatPersonalRating(item.personalRating)} accessibilityLabel={item.personalRating == null ? "Calificar" : `Puntuación personal: ${formatPersonalRating(item.personalRating)} de 10`} icon="star-outline" buttonRef={ratingTrigger} onPress={() => openRating()} />
           {!bindings && <OrganizationButton label="Colecciones del título" icon="folder-outline" iconOnly
             onPress={openCollections} />}
         </View>
-        <DetailSections value={section} onChange={value => { setQuickTarget(null); setSection(value); }} personal />
-        <View aria-hidden={section !== "personal"} accessibilityElementsHidden={section !== "personal"} importantForAccessibility={section === "personal" ? "auto" : "no-hide-descendants"}
-          style={{ gap: space.md, display: section === "personal" ? "flex" : "none" }}>
-        {/* Estado */}
-        <Card>
-          <View ref={statusTarget} collapsable={false} accessible accessibilityRole="header" accessibilityLabel="Estado" tabIndex={-1}><Text style={[type.title, { color: theme.global.textPrimary }]}>Estado</Text></View>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {STATUS_VALUES.map((value) => (
-              <Chip
-                key={value}
-                label={titleStatusLabel(value, item.medium)}
-                active={item.status === value}
-                onPress={() => void setStatus(value)}
-              />
-            ))}
-          </View>
-          <Text style={{ color: theme.global.textMuted }}>Se guarda automáticamente.</Text>
-        </Card>
-
-        </View>
+        <DetailSections value={section} onChange={value => { setQuickTarget(false); setSection(value); }} personal />
         <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>
-        <PersonalProgressSection key={`personal-progress:${item.id}`} itemId={item.id} active={focused && section === "summary"} classification={item} progress={progress?.itemId === item.id ? progress : null} loading={loading} readError={progressError}
+        <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} />
+
+        {!item.overview?.trim() && (bindings || !granularTitleEligible(item)) && <EmptyDetailSummary />}
+        {item.overview?.trim() && <Card>
+          <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>Sinopsis</Text>
+          <Text style={{ color: theme.global.textSecondary }}>{item.overview}</Text>
+        </Card>}
+        </View>
+        <View aria-hidden={section !== "personal"} accessibilityElementsHidden={section !== "personal"} importantForAccessibility={section === "personal" ? "auto" : "no-hide-descendants"}
+          style={{ gap: space.md, display: section === "personal" ? "flex" : "none" }}>
+        {(bindings || !granularTitleEligible(item)) && <PersonalProgressSection key={`personal-progress:${item.id}`} itemId={item.id} active={focused && section === "personal"} classification={item} progress={progress?.itemId === item.id ? progress : null} loading={loading} readError={progressError}
           save={bindings ? (intent => bindings.setPersonalProgress ? bindings.setPersonalProgress(intent) : Promise.reject(new Error("Guardado de progreso TEST no configurado."))) : savePersonalProgress}
           onConfirmed={setProgress} onRetry={() => {
             const generation = ++loadGeneration.current;
@@ -831,19 +787,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
               if (!snapshot.progressReadError) setProgress(snapshot.progress ?? null);
               setProgressError(snapshot.progressReadError ?? null); setItem(snapshot.item); setLoading(false);
             }).catch(error => { if (generation === loadGeneration.current) { setProgressError(error); setLoading(false); } });
-          }} />
-
-        <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} />
-
-        {!item.overview?.trim() && progressEligibility(item) === "none" && !progress && !progressError &&
-          (bindings || !granularTitleEligible(item)) && <EmptyDetailSummary />}
-        {item.overview?.trim() && <Card>
-          <Text accessibilityRole="header" style={[type.title, { color: theme.global.textPrimary }]}>Sinopsis</Text>
-          <Text style={{ color: theme.global.textSecondary }}>{item.overview}</Text>
-        </Card>}
-        </View>
-        <View aria-hidden={section !== "personal"} accessibilityElementsHidden={section !== "personal"} importantForAccessibility={section === "personal" ? "auto" : "no-hide-descendants"}
-          style={{ gap: space.md, display: section === "personal" ? "flex" : "none" }}>
+          }} />}
         <Card>
           {pinReady ? (
             <Pressable
@@ -931,7 +875,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
 
           {!ratingDraft ? (
             <OrganizationButton label={item.personalRating == null ? "Calificar" : "Editar puntuación"}
-              accessibilityLabel="Editar mi puntuación" onPress={() => openPersonalControl("rating")} />
+              accessibilityLabel="Editar mi puntuación" onPress={() => openRating()} />
           ) : (
             <>
               <Text accessibilityLiveRegion="polite" style={{ color: theme.global.textPrimary }}>

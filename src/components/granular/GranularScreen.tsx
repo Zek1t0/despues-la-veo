@@ -1,24 +1,26 @@
+import { OptionMenu } from "../organization/OptionMenu";
+import { ObservedPersonalProgress } from "../progress/ObservedPersonalProgress";
 import { consumptionIntent, requestGeneration, selectionUnitLabel, type ConsumptionDateMode } from "../../core/granularInteraction";
 import { GranularCoveragePanel } from "./GranularCoveragePanel";
 import { useGranularDay } from "./useGranularDay";
 import type { ProgressDatabase } from "../../storage/personalProgressRepo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FlatList, Image, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Image, Pressable, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 import { canonicalChapter, parseProgressPosition, progressEligibility, type ProgressPosition } from "../../core/personalProgress";
 import { civilDateLabel, localCivilDay, partitionGranularSelection, unitAvailability, visibleGuideCoverage } from "../../core/granularCoverage";
 import { newGranularUuid } from "../../core/granularTracking";
 import { downloadGranularGuide, downloadGranularGuideIndex, readGranularGuide, type GuideScope } from "../../storage/granularInventory";
 import { confirmManualRange, previewManualRange, type ManualRange } from "../../storage/granularManualInventory";
-import { listGranularUnits, retireGranularUnit, saveGranularGroup, saveGranularUnit, setGranularDecisions,
+import { deleteManualGranularGroup, listGranularUnits, retireGranularUnit, saveGranularGroup, saveGranularUnit, setGranularDecisions,
   setGranularEnabled, state, type GranularRow, type PageCursor, type UnitFilter } from "../../storage/granularRepo";
 import { readGranularScreen, readScopeWithDb } from "../../storage/granularPresentationRepo";
 import { subscribeLibraryInvalidation } from "../../storage/libraryInvalidation";
 import { useAppTheme } from "../../theme/AppThemeProvider";
-import { ActionPanel } from "../ActionPanel";
+import { ConfirmAction } from "../ActionPanel";
 import { radius, space, type } from "../../theme/presentation";
-import { OrganizationButton as Button, OrganizationCard as Card, OrganizationError, OrganizationInput as Input, OrganizationOption, OrganizationText as Label } from "../organization/OrganizationUI";
+import { OrganizationButton as Button, OrganizationCard as Card, OrganizationError, OrganizationInput as Input, OrganizationText as Label } from "../organization/OrganizationUI";
 import { granularHeading, granularTitleEligible, unitLabel } from "./GranularPreview";
 import { posterUrl } from "../../providers/tmdb/tmdbImages";
 
@@ -27,33 +29,34 @@ const pageSize=40;
 type Screen = Awaited<ReturnType<typeof readGranularScreen>>;
 type Guide = Awaited<ReturnType<typeof readGranularGuide>>;
 type Confirmation={rows:GranularRow[]; marked:boolean; revision:number; scope:GuideScope|null; guideRevision:number|null;
-  today:string; preset:boolean; approved:string[]; step:number; done:number; failed:boolean};
+  today:string; preset:boolean; bulk:boolean; approved:string[]; step:number; done:number; failed:boolean};
 type Editor={kind:"unit"|"range"|"group";revision:number; id?:string; mode:ProgressPosition["mode"]; group:string|null;
   first:string;last:string;season:string;label:string; groupKind:"manual"|"season"|"volume"};
 const filters=[["active","Todas"],["marked","Marcadas"],["pending","Sin marcar"],["retired","Retiradas"],["announced","Anunciadas"]] as const;
 const errorText=(error:unknown)=>error instanceof Error?error.message:"No se pudo completar la operación.";
 const asInteger=(raw:string)=>/^\d+$/.test(raw.trim())?Number(raw):NaN;
 
-export function GranularScreen({item,database,fixtureGuide,initialSource,initialSeason}:{initialSource?:string;initialSeason?:number;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]}) {
+export function GranularScreen({item,database,fixtureGuide,initialSource,initialSeason,fixtureArtwork,active=true}:{fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]}) {
   const {theme}=useAppTheme();
   const {width,fontScale}=useWindowDimensions();
   const { bottom } = useSafeAreaInsets();
   const list = useRef<FlatList<GranularRow>>(null);
   const revealConfirmation = useRef(false);
-  const seasonTrigger = useRef<View>(null);
-  const [seasonPicker, setSeasonPicker] = useState(false);
+  const managementTrigger = useRef<View>(null);
+  const [groupRemoval, setGroupRemoval] = useState<{id:string;label:string;revision:number}|null>(null);
   const [source,setSource]=useState(()=>item.providerReferences.some(ref=>ref.provider==="tmdb"&&ref.resourceNamespace==="tv"&&ref.externalId===initialSource)?initialSource!:"manual"), [season,setSeason]=useState(()=>Number.isInteger(initialSeason)&&initialSeason!>=0&&initialSeason!<=9999?initialSeason!:0);
   const [group,setGroup]=useState<string|null|undefined>(undefined);
   const [filter,setFilter]=useState<UnitFilter["status"]|"announced">("active"), [grid,setGrid]=useState(item.medium === "audiovisual" && item.primaryFormat === "tv");
   const [storedScreen,setScreen]=useState<Screen|null>(null), [guide,setGuide]=useState<Guide>(null);
+  const [groups,setGroups]=useState<Screen["groups"]>([]);
   const [storedRows,setRows]=useState<GranularRow[]>([]), [next,setNext]=useState<PageCursor|null>(null);
   const [error,setError]=useState<string|null>(null), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true);
   const [selected,setSelected]=useState<Record<string,GranularRow>>({});
   const [choice,setChoice]=useState<Confirmation|null>(null);
   const [dateMode,setDateMode]=useState<ConsumptionDateMode>("none"), [date,setDate]=useState("");
-  const [selecting,setSelecting]=useState(false);
-  const [menu,setMenu]=useState<string|null>(null), [focused,setFocused]=useState<string|null>(null);
+  const [focused,setFocused]=useState<string|null>(null);
   const [revealed,setRevealed]=useState<string|null>(null);
+  const [failedArtwork,setFailedArtwork]=useState<string|null>(null);
   const [editor,assignEditor]=useState<Editor|null>(null);
   const [range,setRange]=useState<Awaited<ReturnType<typeof previewManualRange>>|null>(null);
   const lock=useRef(false), paging=useRef(false), loadGeneration=useRef(0);
@@ -94,12 +97,14 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
     setLoading(true);
     try{
       const [value,editorial]=await Promise.all([readGranularScreen(item.id,scope,database,Date.now(),group),scope?readGranularGuide(scope,database):null]);
+      if(generation!==loadGeneration.current)return;
+      setGuide(editorial);setGroups(value.groups);
       const page=await listGranularUnits(item.id,pageSize,null,database,filtersFor(value));
       if(generation!==loadGeneration.current) return;
       if (value.revision!==page.revision) throw Error("El inventario cambió durante la lectura. Reintenta.");
       setError(null);
       setSnapshotKey(projectionKey);setScreen(value);
-      setGuide(editorial);setRows(page.rows);setNext(page.next);
+      setRows(page.rows);setNext(page.next);
     }catch(cause){if(generation===loadGeneration.current)setError(errorText(cause));}
     finally{if(generation===loadGeneration.current)setLoading(false);}
   },[item.id,scope,group,database,filtersFor,projectionKey]);
@@ -128,7 +133,7 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
   }
   function clearProjection() {
     loadGeneration.current++;
-    setMenu(null);setFocused(null);setRows([]);setNext(null);setScreen(null);setGuide(null);setError(null);setLoading(true);
+    setRevealed(null);setFocused(null);setRows([]);setNext(null);setScreen(null);setGuide(null);setError(null);setLoading(true);
   }
   function switchGroup(value:string|null|undefined) {
     if(lock.current || value===group)return;
@@ -155,11 +160,11 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
   function availability(row:GranularRow) {
     return unitAvailability(memberById.get(row.id)?.airDate??null,!!row.retired,today);
   }
-  function openChoice(values:GranularRow[],marked:boolean,preset=false,revision=screen?.revision){
+  function openChoice(values:GranularRow[],marked:boolean,preset=false,revision=screen?.revision,bulk=false){
     if(!screen || loading || !values.length || revision===undefined)return;
     setEditor(null);setRange(null);setDateMode("none");setDate("");
     revealConfirmation.current = true;
-    setChoice({rows:values,marked,revision,scope,guideRevision:screen?.guide?.revision??null,today,preset,
+    setChoice({rows:values,marked,revision,scope,guideRevision:screen?.guide?.revision??null,today,preset,bulk,
       approved:[],step:0,done:0,failed:false});
   }
   function preset(){
@@ -201,7 +206,7 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
         });
         const changed=batch.some((row,index)=>row.marked!==Number(current.marked) || (row.consumed_on??null)!==intents[index].consumedOn);
         const done=current.done+batch.length;
-        if(done===current.rows.length){setChoice(null);setSelected({});setResult(done===1?"1 unidad confirmada.":`${done} unidades confirmadas.`);}
+        if(done===current.rows.length){setChoice(null);if(current.bulk)setSelected({});setResult(done===1?"1 unidad confirmada.":`${done} unidades confirmadas.`);}
         else setChoice({...current,step:current.step+1,done,revision:current.revision+Number(changed)});
       }catch(cause){setChoice({...current,failed:true});throw cause;}
     });
@@ -258,50 +263,63 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
   }
   const columns=grid?Math.max(1,Math.min(6,Math.floor(width/(135*Math.max(fontScale,1))))):1;
 
+  const reading=item.medium!=="audiovisual";
+  const groupLabel=group===undefined?"Todos los grupos":groups.find(entry=>entry.id===group)?.label??"Sin grupo";
+  const groupName=(entry:Screen["groups"][number])=>groups.some(other=>other.id!==entry.id&&other.label===entry.label)
+    ? entry.label+" · "+entry.id.slice(0,8) : entry.label;
+  const marked=scope?coverage?.counted:screen?.manual.marked;
+  const canManageManual=!scope&&enabled&&!!screen;
+  const activeFilters=filters.filter(([key])=>key!=="announced"||!!scope);
+  const management=[
+    ...(scope?[
+      {label:"Consultar temporadas",disabled:busy||!eligible,onPress:()=>download(true)},
+      {label:"Actualizar temporada",disabled:busy||!eligible,onPress:()=>download(false)},
+      ...(enabled&&!!screen?.guide?.eligible.length?[{label:"Marcar estrenados conocidos",disabled:busy,onPress:preset}]:[]),
+    ]:canManageManual?[
+      {label:"Agregar unidad",disabled:busy||loading,onPress:()=>startEditor("unit")},
+      {label:"Crear rango",disabled:busy||loading,onPress:()=>startEditor("range")},
+      {label:"Crear grupo",disabled:busy||loading,onPress:()=>startEditor("group")},
+      ...screen.groups.map(entry=>({id:entry.id,label:`Eliminar grupo: ${groupName(entry)}`,destructive:true,disabled:busy||loading,
+        onPress:()=>setGroupRemoval({id:entry.id,label:groupName(entry),revision:screen.revision})})),
+    ]:[]),
+  ];
   const header=<View style={{gap:space.md}}>
-    <Card>
-      <Label heading prominent>{item.title}</Label>
-      <Label muted>{granularHeading(item)} · Seguimiento por unidad</Label>
-      {eligible && explicit && !screen?.enabled && <Button label="Habilitar seguimiento granular" disabled={busy||!screen} onPress={()=>run(async()=>{await setGranularEnabled(item.id,screen!.revision,true,database);})}/>}
-      {!eligible && <Label muted>El formato actual no admite nuevas decisiones. Se conservan las anteriores.</Label>}
-      <Label heading>Origen y alcance</Label>
-      <View style={wrap}>
-        <Button label="Tu lista" selected={!scope} disabled={busy} onPress={()=>switchScope("manual")}/>
-        {tv.map((ref,index)=><Button key={ref.externalId} label={tv.length===1?"Guía TMDB":`Guía TMDB ${index+1}`} selected={source===ref.externalId} disabled={busy} onPress={()=>switchScope(ref.externalId)}/>)}
-      </View>
-      {scope?<><View style={wrap}>
-        <Button label="Consultar temporadas" disabled={busy||!eligible} onPress={()=>download(true)}/>
-        <Button label="Actualizar temporada" disabled={busy||!eligible} icon="download-outline" onPress={()=>download(false)}/>
-        {busy&&controller.current&&<Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/>}
-      </View>
-      {!!guide?.index.length && <Button label={season===0?"Especiales":`Temporada ${season}`} accessibilityLabel="Elegir temporada"
-        buttonRef={seasonTrigger} icon="chevron-down" disabled={busy} expanded={seasonPicker} onPress={()=>setSeasonPicker(true)}/>}
-      {!!guide?.seasonConflicts.length&&<Label muted>Referencias de temporada incompatibles. Se muestran los alcances identificados.</Label>}
-      <Label heading>Resumen del seguimiento</Label>
-      <GranularCoveragePanel scope={season===0?"TMDB · Especiales":`TMDB · Temporada ${season}`} marked={coverage?.counted??0} denominator={coverage?.denominator} caption={(screen?.guide?.checkedAt!=null||!!screen?.guide?.members.length)?coverage?.label??"Guía parcial":loading?"Cargando guía…":"Guía aún no descargada"} percent={coverage?.percent}/>
-      {screen?.guide?.checkedAt!=null&&<Label muted>Consulta {new Date(screen.guide.checkedAt).toLocaleDateString("es-AR")}</Label>}
-      {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") && <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
-      </>:<><Label heading>Resumen del seguimiento</Label><GranularCoveragePanel scope={screen?.groups.find(entry=>entry.id===group)?.label??"Lista manual"}
-        marked={screen?.manual.marked??0} caption={screen?`${screen.manual.marked} de ${screen.manual.total} en tu lista`:"Cargando lista…"}/>
-      <View style={wrap}><Button label="Todos los grupos" selected={group===undefined} onPress={()=>switchGroup(undefined)}/><Button label="Sin grupo" selected={group===null} onPress={()=>switchGroup(null)}/>
-        {screen?.groups.map(entry=><Button key={entry.id} label={entry.label} selected={group===entry.id} onPress={()=>switchGroup(entry.id)}/>)}</View></>}
-      {!!screen && screen.marked>(scope?coverage?.counted??0:screen.manual.marked)&&<Label muted>{screen.marked-(scope?coverage?.counted??0:screen.manual.marked)} marcas fuera del conteo mostrado</Label>}
-    </Card>
-    <Card>
-      <Label heading>Presentación</Label>
-      <View style={wrap}><Button icon="list-outline" label="Lista" selected={!grid} onPress={()=>setGrid(false)}/><Button icon="grid-outline" label="Cuadrícula" selected={grid} onPress={()=>setGrid(true)}/>
-      </View>
-      <Label heading>Filtros</Label>
-      <View style={wrap}>
-      {filters.filter(([key])=>key!=="announced"||!!scope).map(([key,label])=><Button key={key} label={label} selected={filter===key} onPress={()=>switchFilter(key)}/>)}
-      </View>
-    </Card>
-    {!selecting && <View style={wrap}><Button label="Seleccionar varias" icon="checkbox-outline"
-        onPress={()=>setSelecting(true)} disabled={busy}/></View>}
-    {!selecting && ((!scope&&enabled) || (!!scope&&enabled&&!!screen?.guide?.eligible.length)) && <Card><Label heading>Gestionar inventario</Label><View style={wrap}>
-      {!scope&&enabled&&<><Button label="Agregar unidad" disabled={!screen||loading} icon="add" onPress={()=>startEditor("unit")}/><Button label="Crear rango" disabled={!screen||loading} onPress={()=>startEditor("range")}/><Button label="Crear grupo" disabled={!screen||loading} onPress={()=>startEditor("group")}/></>}
-      {!!scope&&enabled&&!!screen?.guide?.eligible.length&&<Button label="Marcar estrenados conocidos" disabled={busy} onPress={preset}/>}
-    </View></Card>}
+    <Label heading prominent>{item.title}</Label>
+    <View style={wrap}>
+      <Button label="Tu lista" selected={!scope} disabled={busy} onPress={()=>switchScope("manual")}/>
+      {tv.map((ref,index)=><Button key={ref.externalId} label={tv.length===1?"Guía TMDB":`Guía TMDB ${index+1}`}
+        selected={source===ref.externalId} disabled={busy} onPress={()=>switchScope(ref.externalId)}/>)}
+      {scope&&!!guide?.index.length&&<OptionMenu title="Temporadas" label={season===0?"Especiales":`Temporada ${season}`}
+        accessibilityLabel="Elegir temporada" icon="chevron-down" disabled={busy}
+        options={guide.index.map(entry=>({label:entry.number===0?"Especiales":`T${entry.number}`,selected:entry.number===season,
+          onPress:()=>switchScope(source,entry.number)}))}/>}
+      {!scope&&!!groups.length&&<OptionMenu title="Grupos" label={groupLabel} icon="chevron-down" disabled={busy}
+        options={[{label:"Todos los grupos",selected:group===undefined,onPress:()=>switchGroup(undefined)},
+          {label:"Sin grupo",selected:group===null,onPress:()=>switchGroup(null)},
+          ...groups.map(entry=>({id:entry.id,label:groupName(entry),selected:group===entry.id,onPress:()=>switchGroup(entry.id)}))]}/>}
+    </View>
+    {busy&&controller.current&&<View style={wrap}><Label muted>Consultando TMDB…</Label><Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/></View>}
+    {eligible && explicit && !screen?.enabled && <Button label="Habilitar seguimiento granular" disabled={busy||!screen}
+      onPress={()=>run(async()=>{await setGranularEnabled(item.id,screen!.revision,true,database);})}/>}
+    {!eligible && <Label muted>El formato actual no admite nuevas decisiones. Se conservan las anteriores.</Label>}
+    {!!guide?.seasonConflicts.length&&<Label muted>Referencias de temporada incompatibles. Se muestran los alcances identificados.</Label>}
+    <GranularCoveragePanel scope={scope?(season===0?"TMDB · Especiales":`TMDB · Temporada ${season}`):groupLabel}
+      marked={marked} reading={reading} denominator={scope?coverage?.denominator:screen?.manual.total} percent={coverage?.percent}
+      outside={screen&&marked!=null?Math.max(0,screen.marked-marked):0}
+      caption={scope?((screen?.guide?.checkedAt!=null||!!screen?.guide?.members.length)?coverage?.caption??"Guía parcial":
+        loading?"Cargando guía…":"Guía aún no descargada"):screen?"":"Cargando lista…"}>
+      <ObservedPersonalProgress itemId={item.id} classification={item} database={database} active={active}/>
+    </GranularCoveragePanel>
+    {screen?.guide?.checkedAt!=null&&<Label muted>Consulta {new Date(screen.guide.checkedAt).toLocaleDateString("es-AR")}</Label>}
+    {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") &&
+      <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
+    <View style={wrap}>
+      <View style={{flexGrow:1,flexBasis:120,minWidth:0}}><OptionMenu stretch title="Filtros" label={activeFilters.find(([key])=>key===filter)?.[1]??"Todas"} accessibilityLabel="Filtros" icon="chevron-down"
+        options={activeFilters.map(([key,label])=>({label,selected:filter===key,onPress:()=>switchFilter(key)}))}/></View>
+      <Button icon={grid?"list-outline":"grid-outline"} label={grid?"Lista":"Cuadrícula"} iconOnly onPress={()=>setGrid(value=>!value)}/>
+      {!!management.length&&<OptionMenu anchorRef={managementTrigger} title="Gestionar inventario" label="Gestionar inventario"
+        icon="ellipsis-horizontal" iconOnly options={management}/>}
+    </View>
     {!!result&&<Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{result}</Text>}
     <OrganizationError error={error} retry={()=>void reload()}/>
     {editor&&<Card>
@@ -344,7 +362,7 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
         onPress={()=>setChoice({...choice,approved:choice.approved.includes(row.id)?choice.approved.filter(id=>id!==row.id):[...choice.approved,row.id]})}/>)}</>}
       {choice.failed&&<Label muted>{choice.done} confirmadas. El lote actual quedó sin aplicar. Cierra y revisa la selección.</Label>}
       <View style={wrap}><Button label="Confirmar lote" variant="primary" disabled={busy||choice.failed||(choice.marked&&future.some(row=>!choice.approved.includes(row.id)))} onPress={submitChoice}/>
-        <Button label="Cerrar confirmación" disabled={busy} onPress={()=>{setChoice(null);setSelected({});}}/></View>
+        <Button label="Cerrar confirmación" disabled={busy} onPress={()=>{setChoice(null);}}/></View>
     </Card></View>}
   </View>;
 
@@ -361,75 +379,70 @@ export function GranularScreen({item,database,fixtureGuide,initialSource,initial
       const label=member?.title??row.label, available=availability(row);
       const open=revealed===row.id;
       const marked=row.marked===1, picked=!!selected[row.id];
-      const action=selecting?(picked?"Deseleccionar":"Seleccionar"):(marked?"Desmarcar":"Marcar");
-      const disabled=busy||loading||!enabled||!!row.retired;
-      const canManage = !scope && enabled;
-      const detailOverview = member?.overview?.trim();
-      const detailImage = posterUrl(member?.image);
-      const canReveal = !!(detailOverview || detailImage);
-      const optionTrigger = !selecting && (canManage || canReveal) && <Button label="Opciones" icon="ellipsis-horizontal" iconOnly
-        accessibilityLabel={`Opciones de ${heading}`} expanded={menu===row.id}
-        onPress={()=>{setMenu(menu===row.id?null:row.id);setRevealed(null);}}/>;
-      const options = menu===row.id && <>
-          {canManage&&<><Button label="Editar" onPress={()=>{setMenu(null);startEditor("unit",row);}}/>
-            <Button label={row.retired?"Reactivar":"Retirar"} disabled={busy} onPress={()=>run(async()=>{
-              if(screen)await retireGranularUnit(item.id,row.id,!row.retired,screen.revision,database);
-              setMenu(null);
-            })}/></>}
-          {canReveal&&<Button label={open?"Ocultar detalles":"Mostrar sinopsis e imagen"}
-            expanded={open} onPress={()=>setRevealed(open?null:row.id)}/>}</>;
-      const details = open && canReveal && <>
-        {detailOverview && <Label>{detailOverview}</Label>}
-        {detailImage && <Image accessibilityLabel={`Imagen de ${heading}`}
-          source={{uri:detailImage}} resizeMode="contain" style={{width:"100%",height:140}}/>}
-      </>;
-      if(grid)return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
-        <Pressable accessibilityRole={selecting?"checkbox":"button"} accessibilityLabel={`${action} ${heading}`}
-          accessibilityHint={`${marked?"Marcado":"Sin marcar"} · ${available}`}
-          accessibilityState={selecting?{checked:picked,disabled}:{disabled}} disabled={disabled} focusable={!disabled}
-          onFocus={()=>setFocused(row.id)} onBlur={()=>setFocused(null)}
-          onPress={()=>selecting?toggleSelection(row):openChoice([row],!marked)}
-          style={({pressed})=>({padding:space.sm,gap:space.xs,minHeight:78,borderRadius:radius.card,
-            borderWidth:focused===row.id||picked?2:1,borderColor:focused===row.id?theme.global.accent:picked?theme.global.selectedBorder:theme.global.border,
-            backgroundColor:picked?theme.global.selectedSurface:theme.global.surface,opacity:pressed?0.75:1})}>
-          <Text style={[type.heading,{color:picked?theme.global.selectedForeground:theme.global.textPrimary,fontVariant:["tabular-nums"]}]}>{heading}</Text>
-          <Text style={[type.caption,{color:picked?theme.global.selectedForeground:theme.global.textSecondary}]}>{marked?"✓ Marcado":"○ Sin marcar"}{picked?" · Seleccionado":""}</Text>
-          {(available==="Anunciado"||available==="Retirado"||available==="Hoy · hora desconocida")&&<Label muted>{available}</Label>}
-        </Pressable>
-        {optionTrigger}
-        {!selecting && <>{options}{details}</>}
-      </View>;
-      return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}><Card style={{padding:space.md,borderWidth:picked?2:0,borderColor:picked?theme.global.selectedBorder:theme.global.border}}>
-        <Text accessibilityRole="header" style={[grid?type.heading:type.title,{color:theme.global.textPrimary,fontVariant:["tabular-nums"]}]}>{heading}</Text>
-        {!grid&&label&&<Label>{label}</Label>}
-        <Label muted>{row.marked===1?"✓ Marcado":"Sin marcar"}{picked?" · Seleccionado":""}{!grid||available==="Anunciado"?` · ${available}`:""}</Label>
-        {!grid&&row.consumed_on&&<Label muted>Consumo: {civilDateLabel(row.consumed_on)}</Label>}
-        {!grid&&member?.airDate&&<Label muted>TMDB · {civilDateLabel(member.airDate)}</Label>}
-        <View style={wrap}>
-          {!row.retired&&enabled&&<Button label={selecting?(picked?"Deseleccionar":"Seleccionar"):(marked?"Desmarcar":"Marcar")}
-            icon={selecting?(picked?"checkbox-outline":"square-outline"):(marked?"checkmark-circle":"checkmark-circle-outline")}
-            selected={selecting?picked:undefined} accessibilityLabel={`${action} ${heading}`} disabled={disabled}
-            onPress={()=>selecting?toggleSelection(row):openChoice([row],!marked)}/>}
-          {optionTrigger}
-          {!selecting && options}
+      const disabled=busy||loading||!enabled||!!row.retired||!!choice;
+      const canManage=!scope&&enabled;
+      const detailOverview=member?.overview?.trim();
+      const detailImage=posterUrl(member?.image,"w342");
+      const canReveal=!!(detailOverview||detailImage);
+      const options=[
+        ...(!row.retired&&enabled?[{label:marked?"Desmarcar":"Marcar",disabled,onPress:()=>openChoice([row],!marked)},
+          ...(marked?[{label:"Editar fecha",disabled,onPress:()=>openChoice([row],true)}]:[])]:[]),
+        ...(canManage?[{label:"Editar",disabled:busy||loading,onPress:()=>startEditor("unit",row)},
+          {label:row.retired?"Reactivar":"Retirar",disabled:busy||loading,onPress:()=>run(async()=>{
+            if(screen)await retireGranularUnit(item.id,row.id,!row.retired,screen.revision,database);
+          })}]:[]),
+        ...(canReveal?[{label:open?"Ocultar detalles":"Mostrar sinopsis e imagen",onPress:()=>{setFailedArtwork(null);setRevealed(open?null:row.id);}}]:[]),
+      ];
+      const foreground=picked?theme.global.selectedForeground:theme.global.textPrimary;
+      const secondary=picked?theme.global.selectedForeground:theme.global.textSecondary;
+      const horizontal=!grid&&width>=390&&fontScale<1.5;
+      return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
+        <View style={{flexDirection:"row",alignItems:"flex-start",borderRadius:radius.card, borderWidth:2,
+          borderColor:focused===row.id?theme.global.accent:picked?theme.global.selectedBorder:theme.global.surface,
+          backgroundColor:picked?theme.global.selectedSurface:theme.global.surface}}>
+          <Pressable accessibilityRole="checkbox" accessibilityLabel={`${picked?"Deseleccionar":"Seleccionar"} ${heading}`}
+            accessibilityHint={`${marked?"Marcado":"Sin marcar"} · ${available}`}
+            accessibilityState={{checked:picked,disabled}} disabled={disabled} focusable={!disabled}
+            onFocus={()=>setFocused(row.id)} onBlur={()=>setFocused(null)} onPress={()=>toggleSelection(row)}
+            style={({pressed})=>({flex:1,minWidth:0,minHeight:48,flexDirection:horizontal?"row":"column",
+              gap:space.sm,padding:space.sm,opacity:pressed?0.75:1})}>
+            {open&&detailImage&&failedArtwork!==row.id&&<Image accessibilityLabel={`Imagen de ${heading}`} source={fixtureArtwork??{uri:detailImage}}
+              onError={()=>setFailedArtwork(row.id)} resizeMode="cover"
+              style={{alignSelf:"flex-start",width:horizontal?116:"100%",height:horizontal?65:undefined,aspectRatio:16/9,borderRadius:radius.card}}/>}
+            <View style={{flex:1,minWidth:0,gap:space.xs}}>
+              <Text style={[type.heading,{color:foreground,fontVariant:["tabular-nums"]}]}>{heading}{label&&(!grid||!scope)?` · ${label}`:""}</Text>
+              <Text style={[type.caption,{color:secondary}]}>
+                {member?.runtime&&!grid?`${member.runtime} min · `:""}{marked?(reading?"✓ Leído":"✓ Visto"):(reading?"○ Sin leer":"○ Sin ver")}
+                {picked?" · Seleccionado":""}
+              </Text>
+              {(!grid||["Anunciado","Retirado","Hoy · hora desconocida"].includes(available))&&<Text style={[type.caption,{color:secondary}]}>{available}</Text>}
+              {!grid&&row.consumed_on&&<Text style={[type.caption,{color:secondary}]}>Consumo: {civilDateLabel(row.consumed_on)}</Text>}
+              {!grid&&member?.airDate&&<Text style={[type.caption,{color:secondary}]}>TMDB · {civilDateLabel(member.airDate)}</Text>}
+              {open&&detailOverview&&<Text style={[type.caption,{color:foreground}]}>{detailOverview}</Text>}
+            </View>
+          </Pressable>
+          {!!options.length&&<OptionMenu title={`Opciones de ${heading}`} label="Opciones" icon="ellipsis-horizontal"
+            variant="quiet" iconOnly accessibilityLabel={`Opciones de ${heading}`} options={options}/>}
         </View>
-        {!selecting && details}
-      </Card></View>;
+      </View>;
     }}/>
-    <ActionPanel title="Temporadas" visible={seasonPicker} triggerRef={seasonTrigger} onClose={()=>setSeasonPicker(false)} centered>
-      {guide?.index.map(entry=><OrganizationOption key={entry.id} label={entry.number===0?"Especiales":`T${entry.number}`}
-        selected={entry.number===season} onPress={()=>{setSeasonPicker(false);switchScope(source,entry.number);}}/>)}
-    </ActionPanel>
-    {selecting && <View style={{ padding: space.sm, borderTopWidth: 1, borderColor: theme.global.border, backgroundColor: theme.global.surface }}>
-      <View style={[wrap, {alignItems: "center", justifyContent: "space-between"}]}>
+    <ConfirmAction centered title="Eliminar grupo" triggerRef={managementTrigger} visible={!!groupRemoval} onClose={()=>setGroupRemoval(null)}
+      message={`¿Eliminar «${groupRemoval?.label??""}»? Las unidades pasan a Sin grupo y conservan su progreso.`}
+      confirmLabel="Eliminar grupo" onConfirm={async()=>{
+        if(!groupRemoval)return;
+        await deleteManualGranularGroup(item.id,groupRemoval.id,groupRemoval.revision,database);
+        if(group===groupRemoval.id)switchGroup(null);
+        setResult("Grupo eliminado. Las unidades se conservan en Sin grupo.");
+      }}/>
+    {selectionCount>0 && !choice && <View style={{padding:space.sm,borderTopWidth:1,borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
+      <View style={wrap}>
         <Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{selectionCount} {selectionCount===1?"seleccionada":"seleccionadas"}</Text>
-        <Button label="Salir de selección" disabled={busy} onPress={()=>{setSelecting(false);setSelected({});setChoice(null);}}/>
+        <Button label={Object.values(selected).some(row=>row.marked!==1)?"Marcar selección":"Editar fechas de la selección"} disabled={busy||!enabled||!screen||loading}
+          onPress={()=>openChoice(Object.values(selected),true,false,selectedRevision.current,true)}/>
+        {Object.values(selected).some(row=>row.marked===1)&&<Button label="Desmarcar selección" disabled={busy||!enabled||!screen||loading}
+          onPress={()=>openChoice(Object.values(selected),false,false,selectedRevision.current,true)}/>}
+        <Button label="Limpiar selección" disabled={busy} variant="quiet" onPress={()=>setSelected({})}/>
       </View>
-      {selectionCount>0 && !choice && <View style={wrap}>
-        <Button label="Marcar selección" disabled={busy||!enabled||!screen||loading} onPress={()=>openChoice(Object.values(selected),true,false,selectedRevision.current)}/>
-        <Button label="Desmarcar selección" disabled={busy||!enabled||!screen||loading} onPress={()=>openChoice(Object.values(selected),false,false,selectedRevision.current)}/>
-        <Button label="Limpiar selección" variant="quiet" onPress={()=>setSelected({})}/>
-      </View>}
     </View>}
   </View>;
 }

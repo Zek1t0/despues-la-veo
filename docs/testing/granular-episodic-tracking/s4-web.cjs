@@ -44,7 +44,7 @@ function start(file,args,env){
  const body=()=>evaluate('document.body?.innerText||""');
  const has=value=>wait(async()=> (await body()).includes(value),value).catch(async error=>{throw Error(error.message+' | '+(await body()).slice(0,300));});
  const click=async label=>{
-  await wait(()=>evaluate(`(()=>{const target=[...document.querySelectorAll('[role=button],[role=checkbox],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label);
+  await wait(()=>evaluate(`(()=>{const target=[...document.querySelectorAll('[role=button],[role=checkbox],[role=menuitem],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label);
  };
  const fill=(label,value)=>evaluate(`(()=>{const input=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)});if(!input)throw Error('Sin input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  const chooseSeason=async label=>{
@@ -148,19 +148,19 @@ function start(file,args,env){
  await click('Restaurar sobre caché TEST');await has('Restauración sobre caché lista.');
  await cdp('Network.enable');
  await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
- await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
+ await click('Ver episodios');await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
  assert.doesNotMatch(await body(),/\d+\s*%/);
  await screenshot('s4-cache-temporada-15');
  await chooseSeason('T2');await has('1 conocidos');await has('Temporada 2');
  await screenshot('s4-cache-temporada-restaurada');
- await click('Ver episodios');await has('TMDB · Temporada 2');await has('1 conocidos');await has('T2 · E01');
- await click('Cuadrícula');await chooseSeason('T1');await has('15 conocidos');
+ await has('TMDB · Temporada 2');await has('1 conocidos');await has('T2 · E01');
+ await click('Lista');await click('Cuadrícula');await chooseSeason('T1');await has('15 conocidos');
  assert.doesNotMatch(await body(),/\d+\s*%/);
  await has('T1 · E15');
- await click('Marcadas');await has('T1 · E13');
+ await click('Filtros');await click('Marcadas');await has('T1 · E13');
  await wait(async()=>!(await body()).includes('T1 · E14'),'filtro de marcas en cuadrícula');
  await click('Lista');await has('15 conocidos');await has('Consumo: 29/02/2024');
- await click('Sin marcar');await has('T1 · E14');
+ await click('Filtros');await click('Sin marcar');await has('T1 · E14');
  await wait(async()=>!(await body()).includes('T1 · E13'),'filtro de pendientes en lista');
  if(process.env.S5_ACCEPTANCE==='1'){
   await captureText('ruta');
@@ -170,7 +170,7 @@ function start(file,args,env){
   const reopened=await cdp('Page.navigate',{url:reopenUrl});
   assert.equal(reopened.errorText,undefined);
   await has('Base B reabierta.');
-  await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
+  await click('Ver episodios');await click('Guía TMDB');await chooseSeason('T1');await has('15 conocidos');
   await captureText('ficha');
   await cdp('Page.navigate',{url:'about:blank'});
   await cdp('Network.setCacheDisabled',{cacheDisabled:true});

@@ -52,7 +52,15 @@ function start(file,args,env){
  const body=()=>evaluate('document.body?.innerText||""');
  const has=value=>wait(async()=> (await body()).includes(value),value).catch(async error=>{throw Error(error.message+' | '+(await body()).slice(0,300));});
  const click=async label=>{
-  await wait(()=>evaluate(`(()=>{const target=[...document.querySelectorAll('[role=button],[role=checkbox],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label);
+  await wait(()=>evaluate(`(()=>{const target=[...(document.querySelector('[role=menu]')||document).querySelectorAll('[role=button],[role=checkbox],[role=menuitem],button')].find(e=>(e.getAttribute('aria-label')||e.textContent.trim())===${JSON.stringify(label)});if(!target||target.getAttribute('aria-disabled')==='true')return false;target.scrollIntoView({block:'nearest'});target.click();return true;})()`),label).catch(async error=>{throw Error(error.message+' | '+(await body()).slice(0,420));});
+ };
+ const manage=async label=>{await click('Gestionar inventario');await click(label);};
+ const filter=async label=>{await click('Filtros');await click(label);};
+ const group=async (current,label)=>{await click(current);await click(label);};
+ const escape=async()=>{
+  await evaluate("document.querySelector('[role=menu] [role=menuitem]:not([aria-disabled=true])')?.focus()");
+  for(const type of ['keyDown','keyUp'])await cdp('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await wait(()=>evaluate("!document.querySelector('[role=menu]')"),'Escape cierra menú');
  };
  const fill=(label,value)=>evaluate(`(()=>{const input=[...document.querySelectorAll('input')].find(e=>e.getAttribute('aria-label')===${JSON.stringify(label)});if(!input)throw Error('Sin input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(value)});input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
  const chooseSeason=async label=>{
@@ -83,33 +91,87 @@ function start(file,args,env){
   ws.close();
   return;
  }
+ async function checkCorpus(){
+ await cdp('Page.navigate',{url:'http://localhost:'+port+'/dev/media-review'});
+ await click('Abrir seguimiento granular TEST · 5.000 unidades');
+ await has('Abrir lista TEST');
+ const corpusSize=async total=>wait(async()=>{
+  const displayed=(await body()).match(/Corpus TEST · ([\d.\s]+) unidades/)?.[1];
+  return displayed&&Number(displayed.replace(/\D/g,''))===total;
+ },'corpus SQLite de '+total);
+ await corpusSize(5000);
+ await screenshot('s5-r01-acceso-corpus-5000');
+ await navigate('size=5000');await corpusSize(5000);
+ await click('Abrir lista TEST');await has('0 de 5000 vistos');await screenshot('s5-r01-corpus-tv-5000');
+ const counts=[];
+ for(const total of [12,100,1000,5000]){
+  await navigate('size='+total+'&kind=manga');
+  await corpusSize(total);
+  await click('Abrir lista TEST');await has('Cap. 2.5');
+  const mounted=()=>evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length");
+  await wait(async()=>await mounted()>0,'filas montadas');
+  await sleep(500);
+  const list=await mounted();
+  await click('Cuadrícula');
+  const gridAtFirstPaint=process.env.S5_ACCEPTANCE==='1'?await mounted():null;
+  await sleep(500);
+  const grid=await mounted();
+  if(total===5000)await screenshot('s5-r01-corpus-manga-5000');
+  assert.ok(list>0&&grid>0);
+  if(total>=1000)assert.ok(list<total&&grid<total);
+  counts.push({total,list,grid});
+  if(process.env.S5_ACCEPTANCE==='1'){
+   Object.assign(counts.at(-1),{gridAtFirstPaint,viewport:await evaluate('[innerWidth,innerHeight]')});
+
+   await click('Seleccionar Cap. 2.5');
+   await has('1 seleccionada');
+   await click('Lista');
+   await has('1 seleccionada');
+   await click('Limpiar selección');
+   await filter('Marcadas');
+   await has('No hay unidades en este alcance.');
+   await filter('Sin marcar');
+   await has('Cap. 2.5');
+  }
+ }
+ fs.writeFileSync(path.join(out,'s3-mounts.json'),JSON.stringify(counts,null,2)+'\n');
+ console.log(JSON.stringify(counts));
+ }
+ if(process.env.S5_CORPUS_ONLY==='1'){await checkCorpus();ws.close();return;}
  for(const contract of ['accredited','partial']){
   await navigate('size=12&contract='+contract);
   await click('Tema claro TEST');await has('Tema TEST: claro');
-  await click('Guía TMDB');await click('Consultar temporadas');await chooseSeason('T1');
-  await click('Actualizar temporada');
+  await click('Ver episodios');await click('Guía TMDB');await manage('Consultar temporadas');await chooseSeason('T1');
+  await manage('Actualizar temporada');
   if(contract==='partial'){
    await has('Guía parcial');
    assert.equal(await evaluate("document.querySelectorAll('[role=progressbar]').length"),0);
    await screenshot('s3-guia-parcial-claro');
   }else{
-   await has('0 de 11 estrenados');
+   await has('0 de 11 vistos');
    assert.equal(await evaluate("document.querySelectorAll('[role=progressbar]').length"),1);
    await screenshot('s3-ficha-tmdb-claro');
-   await click('Ver episodios');
-   await has('0 de 11 estrenados');
    if(process.env.REDESIGN_S4_CHECK==='1'){
     for(const view of ['Lista','Cuadrícula']){
      await click(view);
      await has('T1 · E02');
-     assert.equal(await evaluate("!!document.querySelector('[aria-label=\"Opciones de T1 · E02\"]')"),false);
+     await click('Opciones de T1 · E02');
+     await wait(()=>evaluate("document.querySelector('[role=menu]')?.innerText.includes('Marcar')"),'menú sin detalles');
+     assert.equal(await evaluate("document.querySelector('[role=menu]').innerText.includes('Mostrar sinopsis e imagen')"),false);
+     await escape();
+     await wait(()=>evaluate("!document.querySelector('[role=menu]')"),'cierre del menú');
+     const imageVisible=()=>evaluate("!!document.querySelector('[aria-label=\"Imagen de T1 · E01\"]')");
+     assert.equal(await imageVisible(),false);
      await click('Opciones de T1 · E01');await has('Mostrar sinopsis e imagen');
-     await click('Opciones de T1 · E01');
-     await screenshot('s4-r01-sin-opciones-'+(view==='Lista'?'lista':'cuadricula'));
+     await click('Mostrar sinopsis e imagen');await has('TEST Sinopsis oculta');
+     await wait(imageVisible,'miniatura revelada');
+     await screenshot('s5-r08-detalle-'+(view==='Lista'?'lista':'cuadricula'));
+     await click('Opciones de T1 · E01');await click('Ocultar detalles');
+     await wait(async()=>!(await imageVisible()),'miniatura oculta');
     }
    }
-   await click('Marcar T1 · E01');await click('Confirmar lote');
-   await has('1 de 11 estrenados');await screenshot('s3-cobertura-test');
+   await click('Opciones de T1 · E01');await click('Marcar');await click('Confirmar lote');
+   await has('1 de 11 vistos');await screenshot('s3-cobertura-test');
    await evaluate(`(()=>{const Original=Date;const shifted=Original.now()+7*24*60*60*1000;window.__restoreS3Clock=()=>{window.Date=Original;};
      window.Date=class extends Original{constructor(...args){super(...(args.length?args:[shifted]));}static now(){return shifted;}};
      window.dispatchEvent(new Event('focus'));})()`);
@@ -117,19 +179,19 @@ function start(file,args,env){
    assert.equal(await evaluate("document.querySelectorAll('[role=progressbar]').length"),0);
    await has('T1 · E01');
    await evaluate("window.__restoreS3Clock();window.dispatchEvent(new Event('focus'))");
-   await has('1 de 11 estrenados');
+   await has('1 de 11 vistos');
   }
  }
  await navigate('size=12&race=1');
  await click('Abrir lista TEST');await has('Ep. 5');
- await click('Grupo TEST');await click('Todos los grupos');await has('Ep. 5');
+ await group('Todos los grupos','Grupo TEST');await group('Grupo TEST','Todos los grupos');await has('Ep. 5');
  assert.ok(!(await body()).includes('Fallo de lectura TEST del grupo.'));
- await click('Grupo TEST');
+ await group('Todos los grupos','Grupo TEST');
  await has('Fallo de lectura TEST del grupo.');
  assert.equal(await evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length"),0);
- await click('Todos los grupos');await has('Ep. 5');
+ await group('Grupo TEST','Todos los grupos');await has('Ep. 5');
  for(const action of ['cambiar desde','cambiar hasta','modo','grupo','cancelar','otro editor']){
-  await click('Crear rango');await fill('Desde','1');await fill('Hasta','5');
+  await manage('Crear rango');await fill('Desde','1');await fill('Hasta','5');
   await click('Vista previa');
   switch(action){
    case 'cambiar desde': await fill('Desde','2');break;
@@ -137,26 +199,35 @@ function start(file,args,env){
    case 'modo': await click('Temporada y episodio');break;
    case 'grupo': await evaluate("Array.from(document.querySelectorAll('[aria-label]')).filter(e=>e.getAttribute('aria-label')==='Grupo TEST').at(-1).click()");break;
    case 'cancelar': await click('Cancelar edición');break;
-   case 'otro editor': await click('Agregar unidad');break;
+   case 'otro editor': await manage('Agregar unidad');break;
   }
   await sleep(1100);
   assert.ok(!(await body()).includes('5 solicitadas'),action);
   if(action!=='cancelar')await click('Cancelar edición');
  }
+ await manage('Eliminar grupo: Grupo TEST');
+ await has('Las unidades pasan a Sin grupo');
+ await screenshot('s5-r07-confirmacion-eliminar-grupo');
+ await click('Eliminar grupo');
+ await has('Grupo eliminado. Las unidades se conservan en Sin grupo.');
  await navigate('size=12');
  await click('Tema oscuro TEST');await has('Tema TEST: oscuro');
- await has('Última posición manual');
  await screenshot('s3-ficha');
- await click('Abrir lista TEST');await has('Ep. 5');await click('Lista');await screenshot('s3-lista');
- await click('Opciones de Ep. 1');await has('Retirar');await click('Opciones de Ep. 1');
+ await click('Abrir lista TEST');await has('Última posición manual');await has('Ep. 5');await click('Lista');await screenshot('s3-lista');
+ await click('Opciones de Ep. 1');await has('Retirar');await escape();
  await click('Cuadrícula');await has('Ep. 5');await screenshot('s3-cuadricula');
  assert.equal(await evaluate("[...document.querySelectorAll('[data-testid=granular-unit-row]')].some(e=>e.innerText.startsWith('Ep. 2'))"),false);
- await click('Seleccionar varias');
+
  assert.equal(await evaluate(`(()=>{const target=document.querySelector('[aria-label="Seleccionar Ep. 1"]');target.focus();return document.activeElement===target;})()`),true);
  await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
  await has('1 seleccionada');
  await click('Seleccionar Ep. 5');
+ await has('2 seleccionadas');
+ assert.match(await body(),/0 de 12 vistos/);
+ await click('Opciones de Ep. 1');await click('Marcar');
+ await click('Cerrar confirmación');await has('2 seleccionadas');
+ assert.match(await body(),/0 de 12 vistos/);
  await screenshot('s3-modo-seleccion');
  if(process.env.REDESIGN_S4_CHECK==='1'){
   for(const width of [320,390]){
@@ -181,55 +252,25 @@ function start(file,args,env){
  await has('2 unidades');
  await screenshot('s3-seleccion');
  await click('Confirmar lote');await has('2 unidades confirmadas.');
- await click('Salir de selección');
- await click('Marcadas');await wait(async()=>await evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length" )===2,'filtro de marcas');await click('Todas');
+
+ await filter('Marcadas');await wait(async()=>await evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length" )===2,'filtro de marcas');await filter('Todas');
  if(process.env.REDESIGN_S4_CHECK==='1'){
-  await click('Seleccionar varias');await click('Seleccionar Ep. 1');await click('Limpiar selección');await has('0 seleccionadas');
+  await click('Seleccionar Ep. 1');await click('Limpiar selección');await wait(async()=>!(await body()).includes('1 seleccionada'),'barra oculta tras limpiar');
   await click('Seleccionar Ep. 1');await click('Desmarcar selección');await click('Confirmar lote');await has('1 unidad confirmada.');
-  await click('Salir de selección');
+
  }
- await click('Crear rango');await fill('Desde','1');await fill('Hasta','5');await click('Vista previa');await has('5 solicitadas');
+ await manage('Crear rango');await fill('Desde','1');await fill('Hasta','5');await click('Vista previa');await has('5 solicitadas');
  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
  await size(320,850);await sleep(300);await evaluate(`document.querySelector('[aria-label="Confirmar y omitir coincidencias"]')?.scrollIntoView({block:'center'})`);await screenshot('s3-rango-320');
  await size(1100,950);
  await click('Cancelar edición');
- await click('Guía TMDB');await click('Consultar temporadas');await has('Especiales');
- await chooseSeason('T1');await click('Actualizar temporada');await has('estrenados');
+ await click('Guía TMDB');await manage('Consultar temporadas');await has('Especiales');
+ await chooseSeason('T1');await manage('Actualizar temporada');await has('de 11 vistos');
  assert.ok(!(await body()).includes('TEST Sinopsis oculta'));
- await click('Anunciadas');await has('T1 · E12');
- await click('Marcar T1 · E12');await has('Confirmar anunciado: T1 · E12');
+ await filter('Anunciadas');await has('T1 · E12');
+ await click('Opciones de T1 · E12');await click('Marcar');await has('Confirmar anunciado: T1 · E12');
  assert.equal(await evaluate("document.querySelector('[aria-label=\"Confirmar lote\"]')?.getAttribute('aria-disabled')"),'true');
  await click('Confirmar anunciado: T1 · E12');await click('Hoy');await click('Confirmar lote');
  await has('1 unidad confirmada.');
- const counts=[];
- for(const total of [12,100,1000,5000]){
-  await navigate('size='+total+'&kind=manga');
-  await click('Abrir lista TEST');await has('Cap. 2.5');
-  const mounted=()=>evaluate("document.querySelectorAll('[data-testid=granular-unit-row]').length");
-  await wait(async()=>await mounted()>0,'filas montadas');
-  await sleep(500);
-  const list=await mounted();
-  await click('Cuadrícula');
-  const gridAtFirstPaint=process.env.S5_ACCEPTANCE==='1'?await mounted():null;
-  await sleep(500);
-  const grid=await mounted();
-  assert.ok(list>0&&grid>0);
-  if(total>=1000)assert.ok(list<total&&grid<total);
-  counts.push({total,list,grid});
-  if(process.env.S5_ACCEPTANCE==='1'){
-   Object.assign(counts.at(-1),{gridAtFirstPaint,viewport:await evaluate('[innerWidth,innerHeight]')});
-   await click('Seleccionar varias');
-   await click('Seleccionar Cap. 2.5');
-   await has('1 seleccionada');
-   await click('Lista');
-   await has('1 seleccionada');
-   await click('Salir de selección');
-   await click('Marcadas');
-   await has('No hay unidades en este alcance.');
-   await click('Sin marcar');
-   await has('Cap. 2.5');
-  }
- }
- fs.writeFileSync(path.join(out,'s3-mounts.json'),JSON.stringify(counts,null,2)+'\n');
- console.log(JSON.stringify(counts));ws.close();
+ await checkCorpus();ws.close();
 })().catch(error=>{console.error(error.message);process.exitCode=1;}).finally(()=>{for(const child of children)child.kill();});

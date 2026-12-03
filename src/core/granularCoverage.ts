@@ -34,12 +34,14 @@ export function scopeCoverage(units: readonly CoverageUnit[], mode: "manual" | "
   const ordinary = active.filter(unit=>!unit.special);
   const released = ordinary.filter(unit=>unit.availability==="Estrenado");
   const marked = active.filter(unit=>unit.marked).length;
-  if (mode==="manual") return { label: `${marked} de ${active.length} en tu lista`, counted:marked, denominator:null, percent:null };
+  if (mode==="manual") return { label: `${marked} de ${active.length} en tu lista`, counted:marked, denominator:null, percent:null, caption:"" };
   if (mode==="accredited" && released.length && ordinary.every(unit=>unit.availability==="Estrenado" || unit.availability==="Anunciado")) {
     const count = released.filter(unit=>unit.marked).length;
-    return { label: `${count} de ${released.length} estrenados`, counted:count, denominator:released.length, percent:Math.round(count*100/released.length) };
+    return { label: `${count} de ${released.length} estrenados`, counted:count, denominator:released.length, percent:Math.round(count*100/released.length), caption:"Solo episodios estrenados" };
   }
-  return { label: `${marked} marcados · ${active.length} conocidos · ${mode==="stale"?"Guía desactualizada":mode==="partial"?"Guía parcial":"Cobertura sin acreditar"}`, counted:marked, denominator:null, percent:null };
+  const status=mode==="stale"?"Guía desactualizada":mode==="partial"?"Guía parcial":"Cobertura sin acreditar";
+  const caption=`${active.length} conocidos · ${status}`;
+  return { label: `${marked} marcados · ${caption}`, counted:marked, denominator:null, percent:null, caption };
 }
 export function partitionGranularSelection<T>(items: readonly T[]) {
   return Array.from({length:Math.ceil(items.length/500)},(_,index)=>items.slice(index*500,(index+1)*500));

@@ -31,8 +31,9 @@ assert.match(grid, /rating: \{[\s\S]*?marginBottom: space\.xs/);
 // Current ownership: card -> policy-aware MediaPoster -> identity/URL-aware DetailPoster.
 assert.match(grid, /<MediaPoster[\s\S]*?identity=\{identity \?\? accessibilityLabel\}[\s\S]*?posterUrl=\{posterUrl\}/);
 assert.match(poster, /<DetailPoster[\s\S]*?posterUrl=\{imageUrl\}/);
-assert.match(detailPoster, /usePosterImageError\(identity, posterUrl\)/);
-assert.match(detailPoster, /posterUrl && !imageFailed[\s\S]*?<Image[\s\S]*?onError=\{onImageError\}[\s\S]*?<PosterPlaceholder/);
+assert.match(detailPoster, /usePosterImageError\(identity, bundledKey === undefined \? posterUrl : `test-asset:\$\{bundledKey\}`\)/);
+assert.match(detailPoster, /const source = bundled \?\? \(posterUrl \? \{ uri: posterUrl/);
+assert.match(detailPoster, /source && !imageFailed[\s\S]*?<Image[\s\S]*?onError=\{onImageError\}[\s\S]*?<PosterPlaceholder/);
 assert.match(grid, /<View[\s\S]*?aria-hidden[\s\S]*?accessibilityElementsHidden[\s\S]*?pointerEvents="none"[\s\S]*?styles\.art/);
 assert.match(grid, /isPinned && \([\s\S]*?styles\.pin[\s\S]*?diamond-outline/);
 assert.doesNotMatch(grid, /library|tags|search|voteAverage/);

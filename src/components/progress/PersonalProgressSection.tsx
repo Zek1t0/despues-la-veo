@@ -14,10 +14,10 @@ import type { ProgressDraft } from "../../core/personalProgressPresentation";
 const drafts = new Map<string, { draft: ProgressDraft; base: { progress: PersonalProgress | null; classification: MediaClassification } | null }>();
 
 export type PersonalProgressSectionProps = { itemId: string; classification: MediaClassification; progress: PersonalProgress | null;
-  active?: boolean; loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
+  compact?: boolean; active?: boolean; loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
   onConfirmed(progress: PersonalProgress): void; scale?: AccreditedPositionScale };
 
-export function PersonalProgressSection({ itemId, classification, progress, active = true, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
+export function PersonalProgressSection({ itemId, classification, progress, compact = false, active = true, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
   const { theme } = useAppTheme();
   const { fontScale } = useWindowDimensions();
   const [help, setHelp] = useState(false);
@@ -85,9 +85,9 @@ export function PersonalProgressSection({ itemId, classification, progress, acti
   const escape = Platform.OS === "web" ? { onKeyDown: (event: { key: string; preventDefault(): void; stopPropagation(): void }) => {
     if (event.key === "Escape" && (editor || confirmation)) { event.preventDefault(); event.stopPropagation(); cancelAction(); }
   } } : {};
-  return <View {...escape} onAccessibilityEscape={cancelAction} style={{ padding: space.lg, gap: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: theme.global.border, backgroundColor: theme.global.surface, overflow: "hidden" }}>
+  return <View {...escape} onAccessibilityEscape={cancelAction} style={compact ? { paddingTop: space.sm, gap: space.sm, borderTopWidth: 1, borderColor: theme.global.border } : { padding: space.lg, gap: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: theme.global.border, backgroundColor: theme.global.surface, overflow: "hidden" }}>
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
-      <Text accessibilityRole="header" style={[type.title, text]}>Última posición manual</Text>
+      <Text accessibilityRole="header" style={[compact ? type.control : type.title, text]}>Última posición manual</Text>
       {!editor && !confirmation && progress?.position && <OrganizationButton label="Más opciones de progreso" icon="ellipsis-horizontal" iconOnly variant="link" expanded={options} disabled={blocked} onPress={() => setOptions(value => !value)} />}
     </View>
     {options && !editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm, borderBottomWidth: 1, borderColor: theme.global.border, paddingBottom: space.sm }}>
@@ -96,7 +96,7 @@ export function PersonalProgressSection({ itemId, classification, progress, acti
     </View>}
     {loading && <Text accessibilityLiveRegion="polite" style={[type.control, muted]}>Cargando progreso…</Text>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xl, rowGap: space.lg }}>
-      {progress?.position ? <PersonalProgressPosition position={progress.position} /> : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
+      {progress?.position ? (compact ? <Text style={[type.control, text, { flexShrink: 1 }]}>{progressPositionLabel(progress.position)}</Text> : <PersonalProgressPosition position={progress.position} />) : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
       {!editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, maxWidth: "100%" }}>
         {next && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" variant="primary" disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
         {eligibility !== "none" && <OrganizationButton label={progress?.position ? "Editar" : eligibility === "explicit" ? "Activar seguimiento manual" : "Registrar progreso"} accessibilityLabel={progress?.position ? "Editar progreso" : undefined} icon={progress?.position ? "create-outline" : "add"} iconOnly={!!progress?.position && !!next} variant={progress?.position ? "secondary" : "primary"} buttonRef={trigger} disabled={blocked} onPress={begin} />}

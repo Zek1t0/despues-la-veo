@@ -20,16 +20,16 @@ function controlBoundary(colors: GlobalThemeTokens) {
 
 const secondaryLabel = { ...type.control, fontWeight: "500" } as const;
 
-export function OrganizationOption({ label, icon, selected, onPress, onFocus, buttonRef, destructive = false, menuItem = false }: {
+export function OrganizationOption({ label, icon, selected, onPress, onFocus, buttonRef, destructive = false, menuItem = false, disabled = false }: {
   label: string; icon?: IconName; selected?: boolean; onPress: () => void; onFocus?: () => void;
-  buttonRef?: React.Ref<View>; destructive?: boolean; menuItem?: boolean;
+  buttonRef?: React.Ref<View>; destructive?: boolean; menuItem?: boolean; disabled?: boolean;
 }) {
   const { theme } = useAppTheme();
   const [focused, setFocused] = useState(false);
   const { global, semantic } = theme;
-  const color = selected ? global.selectedForeground : destructive ? semantic.dangerText : global.textPrimary;
+  const color = disabled ? semantic.disabledText : selected ? global.selectedForeground : destructive ? semantic.dangerText : global.textPrimary;
   return <Pressable ref={buttonRef} accessibilityRole={menuItem ? "menuitem" : "button"} accessibilityLabel={label}
-    accessibilityState={{ selected }} aria-pressed={selected} focusable
+    accessibilityState={{ selected, disabled }} aria-pressed={selected} focusable={!disabled} disabled={disabled}
     onPress={onPress} onFocus={() => { setFocused(true); onFocus?.(); }} onBlur={() => setFocused(false)}
     style={({ pressed }) => ({
       alignSelf: "stretch", minHeight: target, paddingVertical: space.sm, paddingHorizontal: space.md,
@@ -53,11 +53,12 @@ export function OrganizationCard({ children, style, elevated = false }: React.Pr
   const { theme } = useAppTheme();
   return <View style={[{ padding: space.lg, gap: space.md, borderRadius: radius.card, backgroundColor: elevated ? theme.global.surfaceSecondary : theme.global.surface }, style]}>{children}</View>;
 }
-export function OrganizationButton({ label, accessibilityLabel, onPress, disabled = false, selected, variant = "secondary", icon, iconSize = 18, iconOnly = false, expanded, buttonRef, menuTrigger, selectionIcon = true }: {
+export function OrganizationButton({ label, accessibilityLabel, onPress, disabled = false, selected, variant = "secondary", icon, iconSize = 18, iconOnly = false, expanded, buttonRef, menuTrigger, stretch = false, selectionIcon = true }: {
   label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean; selected?: boolean;
   buttonRef?: React.Ref<View>;
   variant?: "primary" | "secondary" | "quiet" | "danger" | "link"; icon?: IconName; iconSize?: number; iconOnly?: boolean; expanded?: boolean;
   menuTrigger?: boolean;
+  stretch?: boolean;
   selectionIcon?: boolean;
 }) {
   const { theme } = useAppTheme();
@@ -68,16 +69,17 @@ export function OrganizationButton({ label, accessibilityLabel, onPress, disable
     aria-pressed={selected} aria-haspopup={menuTrigger ? "menu" : undefined}
     accessibilityState={{ disabled, selected, expanded }} focusable disabled={disabled}
     onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-    style={({ pressed }) => ({ alignSelf: "flex-start", maxWidth: "100%", minWidth: target, minHeight: target, paddingHorizontal: variant === "link" ? space.xs : space.md, paddingVertical: space.sm, gap: space.sm, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    style={({ pressed }) => ({ alignSelf: stretch ? "stretch" : "flex-start", maxWidth: "100%", minWidth: target, minHeight: target, paddingHorizontal: variant === "link" ? space.xs : space.md, paddingVertical: space.sm, gap: space.sm, flexDirection: "row", alignItems: "center", justifyContent: stretch ? "space-between" : "center",
       borderRadius: selected === undefined ? radius.control : radius.round, borderWidth: 2,
       borderColor: disabled ? "transparent" : focused || pressed
         ? (variant === "primary" || variant === "danger" || selected ? color : theme.global.accent)
         : variant === "danger" ? theme.semantic.onDangerSurface : variant === "secondary" && !selected ? boundary : "transparent",
       backgroundColor: disabled ? theme.semantic.disabledSurface : variant === "primary" ? theme.global.accent : variant === "danger" ? theme.semantic.dangerSurface : selected ? theme.global.selectedSurface : variant === "quiet" || variant === "link" ? "transparent" : theme.global.surface,
     })}>
-    {icon && <Ionicons name={icon} size={iconSize} color={color} accessible={false} />}
+    {icon && !stretch && <Ionicons name={icon} size={iconSize} color={color} accessible={false} />}
     {selected && selectionIcon && !iconOnly && <Ionicons name="checkmark" size={16} color={color} accessible={false} />}
     {!iconOnly && <Text style={[variant === "primary" ? type.control : secondaryLabel, { color, flexShrink: 1 }]}>{label}</Text>}
+    {icon && stretch && <Ionicons name={icon} size={iconSize} color={color} accessible={false} />}
   </Pressable>;
 }
 export function OrganizationInput({ label, error, style, ...props }: TextInputProps & { label: string; error?: string }) {

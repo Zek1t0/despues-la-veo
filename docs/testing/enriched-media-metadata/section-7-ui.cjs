@@ -40,7 +40,7 @@ Module._load=function(request,parent,isMain){
   if(request.endsWith("titleDetailPinSnapshot"))return {getTitleDetailPinSnapshot:async()=>{active.reads++;return {item:active.item,context:null,pinnedAt:null};}};
   if(request.endsWith("savedTitlesRepo"))return {deleteSavedTitle:async()=>{},setPersonalRating:async()=>{},updateSavedTitleMetadata:async(id,patch)=>{active.patches.push(patch);active.item={...active.item,...patch};return active.item;}};
   if(request.endsWith("manualContentEntries"))return {isManualContentEditable:async()=>false};
-  if(request.endsWith("/GranularPreview"))return {GranularPreview:"GranularPreview",granularTitleEligible:()=>false};
+  if(request.endsWith("/GranularPreview"))return {GranularPreview:"GranularPreview",granularTitleEligible:item=>item.medium==="literature"||require("../../../src/core/personalProgress.ts").progressEligibility(item)!=="none"};
   if(request === "expo-sqlite" || request.endsWith("/db"))throw Error("Personal DB forbidden in local detail UI fixtures");
   if(request.endsWith("titlePinsRepo"))return {setTitlePinState:async()=>{}};
   if(request.includes("tmdbApi"))throw Error("Local detail must never import a provider API");
@@ -95,8 +95,10 @@ publish(false);
 for(const [id,medium,family,format] of [['film','audiovisual',null,'movie'],['series','audiovisual',null,'tv'],['anime','audiovisual','anime','tv'],['manga','comic','manga','webtoon'],['manhwa','comic','manhwa','webtoon'],['manhua','comic','manhua','webtoon'],['comic','comic',null,null],['one-shot','comic','manga','one-shot'],['literature','literature',null,'novel']]){
  const detail=host(()=>Detail(),{...item(medium,family,format),id});await detail.flush();
  const keys=()=>nodes(detail.tree).filter(n=>n.type?.name==='PersonalProgressSection'||n.type==='GranularPreview').map(n=>n.props.key);
- assert.deepEqual(keys(),['personal-progress:'+id,'granular-preview:'+id]);
- detail.render();assert.deepEqual(keys(),['personal-progress:'+id,'granular-preview:'+id]);stop(detail);
+ const expected=['granular-preview:'+id];
+ if(format==='movie'||format==='one-shot')expected.push('personal-progress:'+id);
+ assert.deepEqual(keys(),expected);
+ detail.render();assert.deepEqual(keys(),expected);stop(detail);
 }
 publish(true);
 // Read failures remain guarded; retry hydrates the preference before revealing.

@@ -40,7 +40,7 @@ const base={id:'visible',title:'TEST '+('nombre largo '.repeat(12)),medium:'audi
 const ref={provider:'kitsu',resourceNamespace:'anime',externalId:'1'};
 const hidden={...base,id:'hidden',title:'TEST HIDDEN',providerReferences:[ref]};hidden.metadataState=initialMetadataState(hidden,[ref]);hidden.metadataState.selection={reference:ref,updatedAt:1};hidden.metadataState.documents=[{metadata:{version:1,provenance:{reference:ref,normalizerVersion:1,fetchedAt:null,checkedAt:null,sourceUpdatedAt:null},fields:{sensitive:true}},changedAt:1}];
 snapshot={collections:[{id:'c1',name:'TEST colección extensa '.repeat(8),description:'Descripción extensa '.repeat(12),createdAt:1,updatedAt:1},{id:'empty',name:'Vacía',description:null,createdAt:1,updatedAt:1}],memberships:[{collectionId:'c1',itemId:'hidden',addedAt:10,updatedAt:10},{collectionId:'c1',itemId:'visible',addedAt:1,updatedAt:1}],items:[base,hidden],preferences:{value:{...DEFAULT_MEDIA_PREFERENCES,hideSensitive:true},updatedAt:1}};
-const {OrganizationButton,OrganizationText}=require(root+'src/components/organization/OrganizationUI.tsx');
+const {OrganizationButton,OrganizationOption,OrganizationText}=require(root+'src/components/organization/OrganizationUI.tsx');
 (async()=>{
  reset();const organize=render(Organize);const destinations=nodes(organize).filter(n=>n.props.accessibilityRole==='button');assert.equal(destinations.length,2,'S2 activates Inbox without altering Colecciones');destinations[0].props.onPress();assert.deepEqual(navigation,['/organize/collections']);
  destinations[1].props.onPress();assert.equal(navigation[1],'/organize/recommendations');assert.ok(!nodes(organize).some(n=>n.props.children?.includes('Próximamente')));
@@ -85,15 +85,17 @@ const {OrganizationButton,OrganizationText}=require(root+'src/components/organiz
   reset();platform.OS='web';let focus='',deletions=0;
   const triggerRef={current:{focus:()=>{focus='trigger'},measureInWindow:fn=>fn(viewport.width-60,70,44,44)}};
   const props={triggerRef,disabled:false,onDelete:()=>{deletions++}};
-  const bind=tree=>{button(tree,'Eliminar colección').props.ref.current={focus:()=>{focus='delete'}};button(tree,'Cancelar menú de colección').props.ref.current={focus:()=>{focus='cancel'}}};
+  const bind=tree=>{button(tree,'Eliminar colección').props.buttonRef.current={focus:()=>{focus='delete'}};button(tree,'Cancelar').props.buttonRef.current={focus:()=>{focus='cancel'}}};
   let menu=render(CollectionOptionsMenu,props);assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);
-  const trigger=button(menu,'Más opciones de colección');assert.equal(trigger.props.style({pressed:false}).minHeight,44);assert.equal(trigger.props['aria-haspopup'],'menu');
+  const trigger=button(menu,'Más opciones de colección');assert.equal(trigger.type,OrganizationButton);
+  cursor=slots.length;const triggerNode=OrganizationButton(trigger.props);
+  assert.equal(triggerNode.props.style({pressed:false}).minHeight,44);assert.equal(triggerNode.props['aria-haspopup'],'menu');
   trigger.props.onPress();menu=render(CollectionOptionsMenu,props);bind(menu);
   let modal=nodes(menu).find(n=>n.type==='Modal');assert.equal(modal.props.visible,true);modal.props.onShow();assert.equal(focus,'delete');
   const panel=nodes(menu).find(n=>n.props.accessibilityRole==='menu');assert.equal(panel.props.style.position,'absolute');assert.ok(panel.props.style.left>=16);assert.ok(panel.props.style.left+panel.props.style.width<=viewport.width-16);assert.ok(panel.props.style.top>=16);assert.ok(panel.props.style.top+104<=viewport.height-16);
-  const deleteAction=button(menu,'Eliminar colección');assert.equal(deleteAction.props.style.backgroundColor,require(root+'src/theme/resolver.ts').resolveTheme(scheme,palette).global.surface,'destructive action has neutral surface');
+  const deleteAction=button(menu,'Eliminar colección');assert.equal(deleteAction.type,OrganizationOption);cursor=slots.length;assert.equal(OrganizationOption(deleteAction.props).props.style({pressed:false}).backgroundColor,require(root+'src/theme/resolver.ts').resolveTheme(scheme,palette).global.surface,'destructive action has neutral surface');
   assert.equal(key('Tab'),true);assert.equal(focus,'cancel');assert.equal(key('Tab',true),true);assert.equal(focus,'delete');key('End');assert.equal(focus,'cancel');key('Home');assert.equal(focus,'delete');key('ArrowUp');assert.equal(focus,'cancel');key('ArrowDown');assert.equal(focus,'delete');
-  button(menu,'Cancelar menú de colección').props.onPress();menu=render(CollectionOptionsMenu,props);flushFrames();assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);assert.equal(focus,'trigger');assert.equal(deletions,0);
+  button(menu,'Cancelar').props.onPress();menu=render(CollectionOptionsMenu,props);flushFrames();assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);assert.equal(focus,'trigger');assert.equal(deletions,0);
   button(menu,'Más opciones de colección').props.onPress();menu=render(CollectionOptionsMenu,props);bind(menu);assert.equal(key('Escape'),true);menu=render(CollectionOptionsMenu,props);flushFrames();assert.equal(focus,'trigger');assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);
   button(menu,'Más opciones de colección').props.onPress();menu=render(CollectionOptionsMenu,props);bind(menu);const outside=nodes(menu).find(n=>n.type==='Pressable'&&n.props.accessible===false);outside.props.onPress();menu=render(CollectionOptionsMenu,props);flushFrames();assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);
   button(menu,'Más opciones de colección').props.onPress();menu=render(CollectionOptionsMenu,props);bind(menu);button(menu,'Eliminar colección').props.onPress();menu=render(CollectionOptionsMenu,props);assert.equal(deletions,1);assert.equal(nodes(menu).find(n=>n.type==='Modal').props.visible,false);

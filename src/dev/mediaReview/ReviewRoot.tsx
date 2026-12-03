@@ -14,7 +14,7 @@ export default function ReviewRoot({children, initialGallery = false, initialLib
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [gallery, setGallery] = useState(initialGallery);
-  const [granular, setGranular] = useState(false);
+  const [granular, setGranular] = useState<number | null>(null);
   const [library, setLibrary] = useState(initialLibrary);
   useEffect(() => {
     if (!mediaReviewEnabled()) return;
@@ -30,9 +30,9 @@ export default function ReviewRoot({children, initialGallery = false, initialLib
   if (!session) return <View><Text>TEST: abriendo dos bases aisladas…</Text></View>;
   return <SafeAreaProvider>
     <AppThemeProvider persistence={session.themePersistence} fallback={<Text>TEST: tema aislado…</Text>}>
-      {children ?? (granular ? <GranularReview onExit={()=>setGranular(false)} /> : gallery ? <S1Gallery onBack={() => setGallery(false)} /> : library
+      {children ?? (granular ? <GranularReview requestedSize={granular} onExit={()=>setGranular(null)} /> : gallery ? <S1Gallery onBack={() => setGallery(false)} /> : library
         ? <S2LibraryReview session={session} onBack={() => setLibrary(false)} />
-        : <MediaReview session={session} onOpenGranular={()=>setGranular(true)} onOpenS1={() => setGallery(true)} onOpenS2={() => setLibrary(true)} onReset={async () => {
+        : <MediaReview session={session} onOpenGranular={setGranular} onOpenS1={() => setGallery(true)} onOpenS2={() => setLibrary(true)} onReset={async () => {
         await session.reset(); setSession(null); setRevision(value => value + 1);
       }} />)}
     </AppThemeProvider>

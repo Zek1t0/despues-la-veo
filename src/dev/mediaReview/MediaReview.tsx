@@ -25,7 +25,7 @@ const mangaFixture = { record: { seriesId: "42", title: "TEST Manga guardado sin
 
 function useReviewFocusEffect(effect: () => void | (() => void)) { useEffect(effect, [effect]); }
 
-export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranular }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void; onOpenGranular?: () => void }) {
+export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranular }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void; onOpenGranular?: (size: number) => void }) {
   const { theme, setScheme } = useAppTheme();
   const [page, setPage] = useState<"discover" | "remote" | "library" | "local" | "manual" | "anime-search" | "anime-detail" | "art" | "tmdb-detail" | "manga-detail">("discover");
   const [animeId, setAnimeId] = useState("1");
@@ -111,7 +111,8 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranul
     <View style={{ padding: 12, gap: 4, borderBottomWidth: 2, borderColor: theme.global.accent }}>
       <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 18 }}>TEST · revisión de medios · DBs aisladas</Text>
       {onOpenS1 && button("Abrir galería S1 TEST", onOpenS1)}
-      {onOpenGranular && button("Abrir seguimiento granular TEST", onOpenGranular)}
+      {onOpenGranular && button("Abrir seguimiento granular TEST", () => onOpenGranular(12))}
+      {onOpenGranular && button("Abrir seguimiento granular TEST · 5.000 unidades", () => onOpenGranular(5000))}
       {onOpenS2 && button("Abrir Biblioteca S2 TEST", onOpenS2)}
       {button("Abrir ficha TMDB TEST", () => setPage("tmdb-detail"))}
       {button("Abrir ficha MangaUpdates TEST", () => setPage("manga-detail"))}

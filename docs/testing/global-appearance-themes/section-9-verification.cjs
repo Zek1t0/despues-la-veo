@@ -36,13 +36,14 @@ assert.match(saved, /theme\.global\.inputBackground/);
 
 // Notes/draft, PersonalRating, tag and contextual-pin contracts remain present.
 for (const needle of [
-  "notesDraft", "notesDraftDirty", "preserveNotesDraft", "saveNotesAndBack",
+  "notesDraft", "notesDraftDirty", "preserveNotesDraft", "saveNotes",
   "PERSONAL_RATING_MIN", "PERSONAL_RATING_MAX", "PersonalRatingIntentQueue",
   "applyPersonalRatingConfirmation", "applyPersonalRatingRollback", "setPersonalRating",
   "addTag", "removeTag", "ContextualPinIntentQueue", "titleDetailPinContextKey",
   "setTitlePinState", "getTitleDetailPinSnapshot",
 ]) assert.ok(saved.includes(needle), `Saved Detail contract missing ${needle}`);
-assert.match(saved, /currentValue \+ delta/);
+assert.match(saved, /\(draft\.value \?\? INITIAL_PERSONAL_RATING\) \+ delta/);
+assert.match(saved, /function saveRatingDraft[\s\S]*?requestPersonalRating\(ratingDraft\.value\)/);
 assert.match(saved, /next < PERSONAL_RATING_MIN \|\| next > PERSONAL_RATING_MAX/);
 
 // Remote lifecycle, credentials, providers and local-preserving re-save path remain intact.

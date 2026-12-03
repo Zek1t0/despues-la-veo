@@ -1,7 +1,7 @@
 import { backfillMetadataBaselinesWithDb } from "../../storage/mediaMetadataSchema";
 import { useEffect, useState } from "react";
 import { useAppTheme } from "../../theme/AppThemeProvider";
-import { ScrollView, View } from "react-native";
+import { Platform, ScrollView, View } from "react-native";
 
 import * as SQLite from "expo-sqlite";
 import { enableAndVerifyForeignKeys, ensureLibrarySchema } from "../../storage/databaseSchema";
@@ -9,14 +9,14 @@ import { getSavedTitleWithReferencesByIdWithDb } from "../../storage/savedTitleS
 import { GranularScreen } from "../../components/granular/GranularScreen";
 import { GranularPreview } from "../../components/granular/GranularPreview";
 import { setPersonalProgress } from "../../storage/personalProgressRepo";
-import { PersonalProgressSection } from "../../components/progress/PersonalProgressSection";
 import { OrganizationButton, OrganizationText } from "../../components/organization/OrganizationUI";
 import { mediaReviewEnabled } from "./mode";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 
-export default function GranularReview({ onExit }: { onExit?: () => void }) {
-  const query=new URLSearchParams(typeof window==="undefined"?"":window.location.search);
-  const params={size:query.get("size"),kind:query.get("kind")};
+export default function GranularReview({ onExit, requestedSize }: { onExit?: () => void; requestedSize?: number }) {
+  const query=new URLSearchParams(Platform.OS!=="web"||typeof window==="undefined"?"":window.location.search);
+  const size=[12,100,1000,5000].find(n=>n===(requestedSize??Number(query.get("size"))))??12;
+  const manga=query.get("kind")==="manga";
   const [show,setShow]=useState<{source:string;season:number}|null>(null);
   const {setScheme,effectiveScheme,theme}=useAppTheme();
   const [fixture,setFixture]=useState<{db:SQLite.SQLiteDatabase;item:SavedTitleWithProviderReferences}|null>(null);
@@ -26,9 +26,8 @@ export default function GranularReview({ onExit }: { onExit?: () => void }) {
     let active=true;
     let database:SQLite.SQLiteDatabase|undefined;
     void (async()=>{
-      const size=[12,100,1000,5000].find(n=>String(n)===params.size)??12;
-      const manga=params.kind==="manga";
-      database=await SQLite.openDatabaseAsync("media-review-granular-s3.db");
+      // The corpus is rebuilt for each review. A temporary connection avoids consuming Web OPFS slots.
+      database=await SQLite.openDatabaseAsync(":memory:", { useNewConnection: true });
       await enableAndVerifyForeignKeys(database);await ensureLibrarySchema(database);
       const db=database;
       await db.withTransactionAsync(async()=>{
@@ -44,9 +43,12 @@ export default function GranularReview({ onExit }: { onExit?: () => void }) {
             NULL,CASE WHEN ? THEN 2 ELSE 0 END,0,CASE WHEN ? OR n=1 THEN n ELSE n+3 END,
             CASE WHEN ? AND n=2 THEN '500000' ELSE '000000' END,0 FROM seq`,size,Number(manga),Number(manga),Number(manga),Number(manga));
         if(query.get("race")==="1")await db.runAsync("INSERT INTO granular_groups VALUES ('00000000-0000-4000-8000-000000009999','TEST-S3','manual','Grupo TEST')");
+        const count=await db.getFirstAsync<{total:number}>("SELECT COUNT(*) AS total FROM granular_units WHERE owner_id=?", "TEST-S3");
+        if(count?.total!==size)throw Error(`Se solicitaron ${size} unidades y se inicializaron ${count?.total??0}.`);
         await backfillMetadataBaselinesWithDb(db);
       });
       const item=await getSavedTitleWithReferencesByIdWithDb(db,"TEST-S3");
+      if(item) await setPersonalProgress({itemId:item.id,expected:null,expectedClassification:item,position:manga?{mode:"chapter",chapter:"12.5"}:{mode:"season-episode",season:3,episode:10}},db);
       if(item&&active){
         const source=query.get("race")==="1"?new Proxy(db,{get(target,key){
           if(key==="getAllAsync")return async(sql:string,...params:unknown[])=>{
@@ -63,7 +65,7 @@ export default function GranularReview({ onExit }: { onExit?: () => void }) {
       }
     })().catch(error=>{if(active)setFailure(error instanceof Error?error.message:"Error TEST");});
     return ()=>{active=false;if(database)void database.closeAsync();};
-  },[params.size,params.kind]);
+  },[size,manga]);
   if(!fixture)return <OrganizationText>{failure?`Falló SQLite TEST. ${failure}`:"Cargando SQLite TEST…"}</OrganizationText>;
   const {db,item}=fixture;
   const fixtureGuide={validatedContract:query.get("contract")!=="partial",fetch:async (path:string)=>{
@@ -71,21 +73,22 @@ export default function GranularReview({ onExit }: { onExit?: () => void }) {
     const season=path.endsWith("/0")?0:1;
     return {id:10+season,season_number:season,episodes:Array.from({length:season?12:1},(_,i)=>({
       id:100+season*20+i,name:`TEST Unidad ${i+1}`,season_number:season,episode_number:i+1,
-      air_date:i===11?"2099-01-01":"2020-01-01",overview:i===1?null:"TEST Sinopsis oculta",runtime:21
+      air_date:i===11?"2099-01-01":"2020-01-01",overview:i===1?null:"TEST Sinopsis oculta",runtime:21,still_path:i===0?"/synthetic-still.jpg":null
     }))};
   }};
   if(show)return <View style={{flex:1}}>
     {onExit && <OrganizationButton label="Volver a ficha TEST" onPress={()=>setShow(null)}/>}
-    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide}/>
+    <OrganizationText muted>Corpus TEST · {size.toLocaleString("es-AR")} unidades</OrganizationText>
+    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide}
+      fixtureArtwork={require("./artwork/estacion.png")}/>
   </View>;
   return <ScrollView style={{flex:1,backgroundColor:theme.global.background}}><View style={{maxWidth:700,width:"100%",alignSelf:"center",padding:16,gap:16}}>
     {onExit && <OrganizationButton label="Salir de seguimiento TEST" onPress={onExit}/>}
     <OrganizationText heading prominent>{item.title}</OrganizationText>
-    <PersonalProgressSection itemId={item.id} classification={item} save={intent=>setPersonalProgress(intent,db)} onRetry={()=>{}} onConfirmed={()=>{}}
-      progress={{version:1,itemId:item.id,updatedAt:1,position:item.medium==="comic"?{mode:"chapter",chapter:"12.5"}:{mode:"season-episode",season:3,episode:10}}} />
+    <OrganizationText muted>Corpus TEST · {size.toLocaleString("es-AR")} unidades</OrganizationText>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><OrganizationButton label="Tema claro TEST" onPress={()=>void setScheme("light")}/><OrganizationButton label="Tema oscuro TEST" onPress={()=>void setScheme("dark")}/></View>
     <OrganizationText muted>Tema TEST: {effectiveScheme==="light"?"claro":"oscuro"}</OrganizationText>
-    <GranularPreview database={db} item={item} fixtureGuide={fixtureGuide} onOpen={(source,season)=>setShow({source,season})}/>
+    <GranularPreview database={db} item={item} onOpen={(source,season)=>setShow({source,season})}/>
     <OrganizationButton label="Abrir lista TEST" onPress={()=>setShow({source:"manual",season:0})}/>
   </View></ScrollView>;
 }
