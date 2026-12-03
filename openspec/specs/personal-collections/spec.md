@@ -44,7 +44,7 @@ El sistema MUST ofrecer incorporación más reciente primero y título A–Z, co
 - **THEN** muestra placeholder y un estado comprensible sin revelar arte oculto ni bloquear sus acciones
 
 ### Requirement: Organizar conserva la navegación y accesibilidad existentes
-Biblioteca MUST ofrecer «Organizar» con acceso a «Colecciones» y «Bandeja de recomendaciones», manteniendo las cinco pestañas. Ambos destinos MUST estar disponibles y funcionales. MUST conservar Mosaico, vista Detalle y «¿Qué veo hoy?»; la nueva acción de ficha MUST integrarse en organización personal sin rediseñar la ficha ni añadir controles a tarjetas. Las nuevas superficies MUST reutilizar temas/paletas, textos españoles, estados de carga/error/vacío y controles accesibles Android/Web, sin depender de hover, color o gestos exclusivos.
+Biblioteca MUST ofrecer accesos a Colecciones y Bandeja de recomendaciones, con retorno predecible y compatibilidad para la ruta Organizar existente. Ambos destinos MUST estar disponibles y funcionales. MUST conservar Mosaico, vista Detalle y «¿Qué veo hoy?»; la acción de ficha MUST abrir el selector de membresías compartido entre el acceso rápido y Mi registro, y las tarjetas conservan su acceso principal. Las nuevas superficies MUST reutilizar temas/paletas, textos españoles, estados de carga/error/vacío y controles accesibles Android/Web, sin depender de hover, color o gestos exclusivos.
 
 #### Scenario: Pantalla estrecha y fuente ampliada
 - **WHEN** se usa Organizar en Android o Web a 320 px de ancho con escala de fuente 200 por ciento
@@ -52,7 +52,7 @@ Biblioteca MUST ofrecer «Organizar» con acceso a «Colecciones» y «Bandeja d
 
 #### Scenario: Teclado y regreso
 - **WHEN** se navega en Web con teclado o se vuelve en Android desde una colección
-- **THEN** los controles tienen nombre y foco visibles, se regresa a Organizar/Biblioteca de forma predecible y las cinco pestañas y sus comportamientos previos se conservan
+- **THEN** los controles tienen nombre y foco visibles, se regresa a Organizar/Biblioteca de forma predecible y los destinos de organización permanecen operables desde Biblioteca
 
 ### Requirement: Persistencia aditiva recuperable
 La actualización a SQLite v8 MUST conservar todos los títulos, identidades, datos personales, metadata, actividad y preferencias existentes sin red ni reset. MUST asignar IDs estables a las nuevas colecciones, validar integridad antes de publicar la evolución y revertir completamente un fallo. Las mutaciones MUST ser recuperables e idempotentes ante reintentos; una lectura fallida MUST mostrarse como error recuperable, no como colección vacía confirmada.

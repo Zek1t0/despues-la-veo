@@ -109,7 +109,7 @@ El sistema MUST permitir editar la puntuación solamente desde el detalle comple
 
 #### Scenario: edición desde detalle completo
 - **WHEN** el usuario abre el detalle completo de un título
-- **THEN** puede ver, ajustar con precisión `0.1` y quitar su puntuación
+- **THEN** puede ver la puntuación confirmada y abrir el editor en una pulsación desde Calificar o la puntuación actual
 
 #### Scenario: filas Detalle de Biblioteca y Etiquetas
 - **WHEN** el título aparece en la apariencia Detalle de Biblioteca o de una etiqueta abierta
@@ -130,22 +130,27 @@ El sistema MUST permitir editar la puntuación solamente desde el detalle comple
 - **THEN** el collage no muestra su puntuación personal ni reserva espacio para ella
 
 ### Requirement: el editor es accesible y responsive
-El sistema MUST ofrecer ajuste exacto en todo el rango sin presentar 91 botones, MUST anunciar el valor actual, MUST ofrecer acciones claramente etiquetadas para incrementar, disminuir y quitar, y MUST ser operable con teclado web y targets táctiles razonables.
+El sistema MUST ofrecer ajuste exacto en todo el rango sin presentar 91 botones, MUST anunciar el valor confirmado y el borrador, MUST ofrecer Guardar y Cancelar, MUST ofrecer acciones claramente etiquetadas para incrementar, disminuir y quitar, y MUST ser operable con teclado web y targets táctiles razonables.
 
 #### Scenario: interacción accesible
 - **WHEN** una persona navega el editor mediante lector de pantalla, teclado o tacto
-- **THEN** puede conocer el valor actual, cambiarlo en pasos de `0.1` y quitarlo mediante acciones diferenciadas
+- **THEN** puede distinguir el valor confirmado del borrador, ajustar este último en pasos de `0.1`, quitar la puntuación del borrador y confirmar o cancelar
 
 #### Scenario: ancho reducido y web
 - **WHEN** el editor se usa en un móvil angosto o en web
 - **THEN** mantiene legibles el valor, los controles y sus estados sin rediseñar la pantalla completa
 
+#### Scenario: apertura y cancelación sin escritura
+- **WHEN** el usuario pulsa Calificar o la puntuación actual
+- **THEN** se abre directamente el editor con la puntuación previa o una propuesta de `7.0` si no tenía valor
+- **AND** abrir, ajustar o cancelar no escribe ni cambia el reloj del título
+
 ### Requirement: cambios rápidos convergen a la última intención
-El sistema MUST reflejar optimísticamente los cambios rápidos permitidos por el editor, MUST serializar su persistencia, MUST converger a la última intención, MUST conservar el orden lógico de sus `updatedAt` confirmados y MUST revertir sólo el último fallo todavía relevante.
+El sistema MUST aplicar los ajustes y el retiro de puntuación al borrador. MUST persistir únicamente al accionar Guardar con un cambio válido. Cancelar MUST descartar el borrador, conservar el valor persistido y su `updatedAt`, y devolver la sección y el foco de origen. Un fallo MUST recuperar el último valor confirmado, conservar el borrador para reintentar y comunicar el error. Las escrituras confirmadas MUST serializarse, converger a la última intención y conservar el orden lógico de sus `updatedAt`.
 
 #### Scenario: secuencia rápida
-- **WHEN** el usuario realiza `null → 8.7 → 8.8 → 9.1 → null` antes de completar todas las escrituras
-- **THEN** la UI converge a `null`
+- **WHEN** el usuario ajusta el borrador varias veces y elige quitar la puntuación antes de pulsar Guardar
+- **THEN** los ajustes previos no escriben y Guardar confirma únicamente el valor final del borrador, `null`
 - **AND** el storage final coincide con la última intención confirmada
 
 #### Scenario: falla una intención superada

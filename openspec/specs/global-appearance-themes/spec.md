@@ -7,7 +7,7 @@ Permitir que cada persona elija una apariencia global, accesible, reactiva y loc
 ## Requirements
 ### Requirement: Appearance combina scheme y palette independientes
 
-El sistema MUST representar Appearance mediante un `scheme` elegido entre `system`, `light` y `dark`, y una `palette` elegida entre Original, Manzana verde, Marea, Crepúsculo de medianoche, Lavanda, Obsidiana y Pinky Clouds. Los IDs estables y su orden de catálogo MUST ser `original`, `green-apple`, `tide`, `midnight-twilight`, `lavender`, `obsidian`, `pinky-clouds`. La palette seleccionada MUST permanecer igual cuando cambie el scheme y cada combinación MUST conservar la luminosidad correspondiente al scheme efectivo. El catálogo final de esta feature MUST resolver exactamente 2 × 7 = 14 `ThemeDefinition`; Pinky Clouds es la última ampliación de producto autorizada dentro de este change.
+El sistema MUST representar Appearance mediante un `scheme` elegido entre `system`, `light` y `dark`, y una `palette` elegida entre Original, Manzana verde, Marea, Crepúsculo de medianoche, Lavanda, Obsidiana y Pinky Clouds. Los IDs estables y su orden de catálogo MUST ser `original`, `green-apple`, `tide`, `midnight-twilight`, `lavender`, `obsidian`, `pinky-clouds`. La palette seleccionada MUST permanecer igual cuando cambie el scheme y cada combinación MUST conservar la luminosidad correspondiente al scheme efectivo. El catálogo MUST resolver exactamente 14 combinaciones. Original usa el ID portable `original`. La paleta personalizable `lavender` conserva su propio ID y definición.
 
 #### Scenario: cambio de scheme conserva palette
 - **GIVEN** una Appearance con palette Lavanda
@@ -60,12 +60,15 @@ Pinky Clouds MUST teñir perceptiblemente la masa visual formada por `background
 
 ### Requirement: el valor predeterminado preserva la apariencia dark actual
 
-El sistema MUST usar `dark + original` ante una instalación nueva, una actualización sin Appearance guardada o una preference ausente o inválida. Esa combinación MUST preservar prácticamente exactos los colores, overlays, rating badges, pin, navegación y branding de la baseline dark existente salvo correcciones aprobadas por separado.
+Una instalación nueva o una preferencia ausente o inválida MUST usar `dark + original` con la nueva base oscura V2. El ID `original` MUST resolver a los tokens V2 de Original en ambos esquemas, incluso después de importar una copia histórica. Las otras paletas, el esquema elegido y los datos personales MUST conservarse.
 
-#### Scenario: usuario existente sin Appearance
-- **WHEN** un usuario actualiza desde una versión que no guardaba Appearance
-- **THEN** la aplicación usa Oscuro + Original
-- **AND** no cambia perceptiblemente el look dark previo
+#### Scenario: Instalación o actualización sin preferencia
+- **WHEN** se inicia sin Appearance válida
+- **THEN** se muestra Original oscura y las preferencias de Biblioteca se conservan
+
+#### Scenario: Restauración histórica
+- **WHEN** se restaura una Appearance válida con `light + original`
+- **THEN** se aplica Original clara según las reglas de restauración vigentes y el próximo backup conserva los mismos identificadores
 
 #### Scenario: preference inválida
 - **WHEN** la Appearance persistida tiene un scheme, palette o estructura desconocidos
@@ -113,7 +116,7 @@ El sistema MUST aplicar una única definición efectiva y completa a backgrounds
 
 ### Requirement: accent y selección mantienen roles semánticos
 
-El sistema MUST usar accent para identidad e interacción activa y MUST proporcionar un `onAccent` contrastante que no se presuma siempre blanco. Las selecciones MUST resolver explícitamente el trío palette-overridable `selectedSurface`, `selectedForeground` y `selectedBorder`; `textPrimary` y `onAccent` MUST NOT asumirse como foreground de una selección. Las selecciones MUST poder distinguir surface y border seleccionados del accent fuerte, y el accent MUST NOT reemplazar indiscriminadamente todos los fondos, bordes o textos. Dark + Original MUST conservar `selectedSurface: #ffffff`, `selectedForeground: #0b0b0b` y `selectedBorder: #ffffff`.
+El sistema MUST usar accent para identidad e interacción activa y MUST proporcionar un `onAccent` contrastante que no se presuma siempre blanco. Las selecciones MUST resolver explícitamente el trío palette-overridable `selectedSurface`, `selectedForeground` y `selectedBorder`; `textPrimary` y `onAccent` MUST NOT asumirse como foreground de una selección. Las selecciones MUST poder distinguir surface y border seleccionados del accent fuerte, y el accent MUST NOT reemplazar indiscriminadamente todos los fondos, bordes o textos. Original MUST usar los roles de selección de su esquema y comunicar la selección también con un indicador accesible fuera del color.
 
 #### Scenario: acción sobre accent
 - **WHEN** una acción primaria usa el accent de la palette
@@ -133,7 +136,7 @@ El sistema MUST usar accent para identidad e interacción activa y MUST proporci
 
 ### Requirement: borderStrong delimita controles funcionales con contraste no textual
 
-El token global y palette-overridable `borderStrong` MUST proporcionar una boundary visual funcional de al menos `3.0:1` respecto de cada surface relevante cuando delimita inputs o controles cuyo `inputBackground` no se distingue suficientemente por sí mismo. La auditoría histórica 2×6 y sus valores anteriores permanecen documentados en Design; la regresión final MUST usar las 14 `ThemeDefinition` actuales, incluidos los ajustes visuales manuales posteriores. Manzana verde Light MUST conservar su valor intencional `#5a7b5a` sobre `surface/inputBackground #f6f9f6` (`4.4841:1`). Las únicas correcciones posteriores a ese estado manual son Manzana verde Dark `#202920 → #646464` sobre `surface #0b0f09`/`inputBackground #0a0f08` (`3.2662:1`/`3.2715:1`), Marea Dark `#304144 → #4f6c72` sobre `#0b1518`/`#0a1618` (`3.2788:1`/`3.2611:1`) y Crepúsculo de medianoche Dark `#454864 → #606485` sobre `#0e0f20`/`#0d0f21` (`3.3027:1`/`3.3041:1`). Marea Light conserva `#769595` sobre `#fbffff` (`3.2061:1`) y Crepúsculo Light conserva `#9289af` sobre su surface/input final `#fcfbff` (`3.1750:1`). Original, Lavanda, Obsidiana y Pinky Clouds conservan sus valores vigentes. Consumers MUST seguir usando `theme.global.borderStrong` sin branches ni literals propios. El token `border` MUST conservar su responsabilidad de separación sutil/decorativa y no hereda automáticamente el requisito `3:1`; ninguna surface/input se cambia para obtener contraste y no se agrega un token específico de input.
+El token global y palette-overridable `borderStrong` MUST proporcionar una boundary visual funcional de al menos `3.0:1` respecto de cada surface relevante cuando delimita inputs o controles cuyo `inputBackground` no se distingue suficientemente por sí mismo. La auditoría histórica 2×6 y sus valores anteriores permanecen documentados en Design; la regresión final MUST usar las 14 `ThemeDefinition` actuales, incluidos los ajustes visuales manuales posteriores. Manzana verde Light MUST conservar su valor intencional `#5a7b5a` sobre `surface/inputBackground #f6f9f6` (`4.4841:1`). Las únicas correcciones posteriores a ese estado manual son Manzana verde Dark `#202920 → #646464` sobre `surface #0b0f09`/`inputBackground #0a0f08` (`3.2662:1`/`3.2715:1`), Marea Dark `#304144 → #4f6c72` sobre `#0b1518`/`#0a1618` (`3.2788:1`/`3.2611:1`) y Crepúsculo de medianoche Dark `#454864 → #606485` sobre `#0e0f20`/`#0d0f21` (`3.3027:1`/`3.3041:1`). Marea Light conserva `#769595` sobre `#fbffff` (`3.2061:1`) y Crepúsculo Light conserva `#9289af` sobre su surface/input final `#fcfbff` (`3.1750:1`). Lavanda, Obsidiana y Pinky Clouds conservan sus valores vigentes. Original MUST verificar su borde funcional contra sus superficies reales. Consumers MUST seguir usando `theme.global.borderStrong` sin branches ni literals propios. El token `border` MUST conservar su responsabilidad de separación sutil/decorativa y no hereda automáticamente el requisito `3:1`; ninguna surface/input se cambia para obtener contraste y no se agrega un token específico de input.
 
 #### Scenario: input necesita una boundary identificable
 - **GIVEN** un input cuyo background es cercano a la surface circundante
@@ -387,7 +390,7 @@ El sistema MUST usar Oscuro + Original como bootstrap canónico y MUST retener b
 
 ### Requirement: Settings permite elegir sin botón Aplicar
 
-El sistema MUST ofrecer `/settings/appearance` como screen normal de Stack accesible desde Ajustes, con selector `Del sistema | Claro | Oscuro` y previews de todas las palettes. Cada selección MUST aplicarse y persistirse automáticamente, sin botón Aplicar.
+El sistema MUST ofrecer `/settings/appearance` como screen normal de Stack accesible desde Ajustes, con selector `Del sistema | Claro | Oscuro` y previews de todas las palettes, con `original` presentado una sola vez como Original. Las menciones históricas a Original u Oscuro + Original identifican el mismo ID portable y su esquema, y el bootstrap y los previews MUST resolver los tokens V2 de Original. Cada selección MUST aplicarse y persistirse automáticamente, sin botón Aplicar.
 
 #### Scenario: catálogo final ordenado
 - **WHEN** se presenta el catálogo de Appearance
@@ -448,3 +451,14 @@ El sistema MUST mantener contraste y señales adicionales al color para selected
 - **AND** no se exige threshold de texto al par sintético `accent/surfaceSecondary` Light cuando no existe un consumer de texto normal sobre esa surface
 - **AND** la matriz numérica completa y sus pares reales quedan registrados en Design
 
+### Requirement: Controles y áreas seguras de la experiencia principal
+
+Las pantallas principales MUST aplicar insets sin superposición ni doble espacio, usar roles comunes de fondo, superficies, elevación, texto, acciones y estados, y mantener contraste AA aplicable, foco visible y objetivos táctiles de al menos 48 dp en Android donde sea viable sin reducir los existentes.
+
+#### Scenario: Android estrecho con teclado
+- **WHEN** se edita un campo a 320 dp con fuente ampliada y navegación de tres botones o gestos
+- **THEN** guardar y cancelar se alcanzan con scroll y quedan fuera de las barras del sistema
+
+#### Scenario: Modal accesible
+- **WHEN** se abre y cierra un menú o editor con Atrás en Android o Escape en Web
+- **THEN** el foco vuelve al disparador y el estado se comunica mediante nombre, texto o indicador además del color
