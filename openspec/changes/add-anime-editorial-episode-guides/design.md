@@ -38,6 +38,22 @@ El bloque candidato se prepara fuera de la transacción. Validar que cada enlace
 
 Un bloque íntegro que consume el presupuesto con páginas pendientes se puede confirmar con evidencia parcial. Antes del commit, revalidar referencia del título, ámbito, revisión, cancelación y propiedad del trabajo. Persistir unidades, snapshot y continuación de forma atómica. Cancelación, timeout, 429 final, ciclo, contradicción o fallo intermedio descartan todo el candidato de esa acción. Si un bloque ya se confirmó, operaciones posteriores preservan ese último estado consistente. Repetir una operación equivalente conserva UUIDs y decisiones.
 
+### N1–N2 · Consultas y páginas locales
+
+Ampliar la lectura de `granularRepo.ts` y la proyección de pantalla para que conteo, página y búsqueda compartan los predicados de título, referencia calificada, temporada o grupo y filtros activos. Interpretar numeración con los formatos válidos del ámbito, incluidos números alternativos, y buscar sobre títulos disponibles. Ejecutar conteo y lectura acotada con la misma revisión y orden canónico estable, con UUID como desempate. Para salto directo, usar una sola ventana SQL con límite y desplazamiento calculado o una consulta equivalente de rango. Mantener la virtualización y descartar resultados obsoletos al cambiar consulta, ámbito o revisión.
+
+Agregar Anterior, Siguiente y edición accesible del número de página en la pantalla actual. El total proviene de las coincidencias locales y la entrada inválida conserva la posición, con retroalimentación. Identificar por separado navegación local, ausencia de coincidencias y cobertura editorial incompleta. Las operaciones locales no disparan descargas ni continúan la API.
+
+### N3 · Preferencia de navegación
+
+Reutilizar el mecanismo vigente de preferencias locales no exportadas cuando admita claves por título y ámbito. Guardar UUID de la primera unidad visible y última página válida. Al entrar de nuevo o reiniciar, resolver el rango actual del UUID dentro de la vista aplicable. Si desapareció o quedó excluido por filtros, usar la página guardada limitada al rango actual. Con cero coincidencias, mostrar la vista vacía. Un orden nuevo recalcula el rango desde el UUID. Aislar esta preferencia del cursor personal, decisiones, SQLite v10 y Backup v11.
+
+### N4 · Marcar hasta aquí
+
+Al seleccionar exactamente una unidad elegible, resolver en almacenamiento un intervalo inclusivo desde el inicio del mismo ámbito según el orden canónico. Preparar un resolvedor que acepte límites de orden para reutilización futura. En esta entrega solo se expone el intervalo hasta la unidad seleccionada. Fuente y temporada o grupo aplicables delimitan el conjunto. Los filtros de presentación y la búsqueda controlan la vista, y la confirmación debe informar alcance, total que cambiará y cuántas unidades afectadas quedan ocultas por esos filtros o fuera de la página. Si hay cobertura parcial, indicar que el intervalo solo abarca unidades locales conocidas. Excluir retiradas y explicar exclusiones. Las unidades ya marcadas conservan sus fechas y quedan fuera de la mutación.
+
+Congelar IDs elegibles, ámbito y revisión antes de confirmar. Mantener el tratamiento vigente de fechas y la confirmación explícita de episodios futuros. Revalidar alcance, elegibilidad, fechas y revisión antes de escribir. Usar particiones explícitas de hasta 500 IDs, confirmación y atomicidad por partición, con resultado visible si una posterior falla. Una revisión externa invalida el resto pendiente. El flujo distingue sus revisiones tras cada confirmación de cambios concurrentes ajenos. El marcado nunca alcanza unidades posteriores al límite ni crea registros.
+
 ## Risks / Trade-offs
 
 - **Acoplamiento a TMDB** → separar adaptación, clave, proyección y evidencia. Se descarta adaptar Kitsu a una temporada ficticia porque confundiría agrupación, fechas y especiales.
