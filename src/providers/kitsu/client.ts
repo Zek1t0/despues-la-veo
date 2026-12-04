@@ -2,6 +2,8 @@ import type { KitsuMetadataOptions } from "./enrichedMetadata";
 import { KITSU_API_BASE, KITSU_DEVELOPMENT_API_BASE, canonicalAnimeId } from "./identity";
 import { KitsuError } from "./errors";
 import { parseAnimeDetail, parseAnimeSearch } from "./validation";
+import { kitsuAvailability } from "./availability";
+import { createKitsuEditorialOperation } from "./editorialOperation";
 
 /** Engineering limits, not published quotas. No cache/retention before gate M. */
 export const KITSU_REQUEST_POLICY = Object.freeze({ spacingMs: 1000, timeoutMs: 15000, queuedRequests: 16, pageSize: 20 });
@@ -33,6 +35,10 @@ export type KitsuClientOptions = Readonly<{
   apiBase?: typeof KITSU_DEVELOPMENT_API_BASE;
   metadataOptions?: KitsuMetadataOptions;
   timing?: KitsuTiming; setTimer?: typeof setTimeout; clearTimer?: typeof clearTimeout;
+  editorial?: Readonly<{
+    access: { mode: "development"; platform: string } | { mode: "test"; fixtureFetch: typeof fetch };
+    getBudget?: number;
+  }>;
 }>;
 export function createKitsuClient(options: KitsuClientOptions) {
   const apiBase = options.apiBase ?? KITSU_API_BASE;
@@ -42,7 +48,7 @@ export function createKitsuClient(options: KitsuClientOptions) {
   const fields = "canonicalTitle,titles,subtype,startDate,synopsis,categories" +
     (options.metadataOptions ? ",posterImage,coverImage,averageRating,abbreviatedTitles,description,endDate,status,episodeCount,episodeLength,totalLength,ageRating,ageRatingGuide,nsfw,updatedAt" : "");
   const metadata = { "fields[anime]": fields, include: "categories", "fields[categories]": "title" };
-  async function attempt(path: string, signal?: AbortSignal): Promise<unknown> {
+  async function attempt(path: string, signal?: AbortSignal, editorialGet?: () => void): Promise<unknown> {
     const controller = new AbortController();
     let timedOut = false;
     let rejectAbort: (reason: KitsuError) => void = () => {};
@@ -52,12 +58,17 @@ export function createKitsuClient(options: KitsuClientOptions) {
     const timer = setTimer(() => { timedOut = true; controller.abort(); rejectAbort(new KitsuError("timeout")); }, KITSU_REQUEST_POLICY.timeoutMs);
     const perform = async () => {
       checkKitsuCancellation(signal);
-      const response = await options.fetchImplementation(`${apiBase}${path}`, {
+      const url = `${apiBase}${path}`;
+      const access = options.editorial?.access;
+      const transport = editorialGet && access?.mode === "test" ? access.fixtureFetch : options.fetchImplementation;
+      editorialGet?.();
+      const response = await transport(url, {
         method: "GET", headers: { Accept: "application/vnd.api+json" }, signal: controller.signal,
         credentials: "omit", redirect: "error",
       });
       checkKitsuCancellation(controller.signal);
       if (response.redirected || (response.url && new URL(response.url).origin !== new URL(apiBase).origin)) throw new KitsuError("access-rejected");
+      if (editorialGet && response.url && response.url !== new URL(url).href) throw new KitsuError("access-rejected");
       if (!response.ok) {
         if (response.status === 429) {
           const delay = kitsuRetryAfter(response.headers.get("Retry-After"), timing.now());
@@ -84,7 +95,7 @@ export function createKitsuClient(options: KitsuClientOptions) {
       throw new KitsuError("network");
     } finally { clearTimer(timer); signal?.removeEventListener("abort", abort); }
   }
-  function request<T>(path: string, parse: (value: unknown) => T, signal?: AbortSignal): Promise<T> {
+  function request<T>(path: string, parse: (value: unknown) => T, signal?: AbortSignal, editorialGet?: () => void): Promise<T> {
     checkKitsuCancellation(signal);
     if (pending >= KITSU_REQUEST_POLICY.queuedRequests) return Promise.reject(new KitsuError("rate-limited"));
     pending++;
@@ -94,12 +105,25 @@ export function createKitsuClient(options: KitsuClientOptions) {
       if (nextStart > timing.now()) await timing.wait(nextStart - timing.now(), signal);
       checkKitsuCancellation(signal);
       nextStart = timing.now() + KITSU_REQUEST_POLICY.spacingMs;
-      return parse(await attempt(path, signal));
+      return parse(await attempt(path, signal, editorialGet));
     }).finally(() => { pending--; });
     tail = result.catch(() => undefined);
     return result;
   }
+  const editorial = createKitsuEditorialOperation({
+    apiBase, imagePolicy: options.metadataOptions?.imagePolicy, now: timing.now, wait: timing.wait,
+    budget: options.editorial?.getBudget, retryWaitLimit: KITSU_REQUEST_POLICY.timeoutMs,
+    request: (path, signal, beforeGet) => request(path, value => value, signal, beforeGet),
+  });
   return Object.freeze({
+    async getEpisodeBlock(...args: Parameters<typeof editorial>) {
+      const access = options.editorial?.access;
+      const allowed = access?.mode === "test"
+        ? typeof __DEV__ === "undefined" || __DEV__
+        : access?.mode === "development" && kitsuAvailability(access.platform).enabled && apiBase === KITSU_DEVELOPMENT_API_BASE;
+      if (!allowed) throw new KitsuError("unavailable");
+      return editorial(...args);
+    },
     async searchAnime(query: string, offset = 0, signal?: AbortSignal) {
       checkKitsuCancellation(signal);
       if (typeof query !== "string" || query.length > 1000 || !Number.isSafeInteger(offset) || offset < 0) throw new KitsuError("invalid-request");

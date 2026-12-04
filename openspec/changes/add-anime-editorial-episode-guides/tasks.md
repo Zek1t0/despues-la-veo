@@ -1,9 +1,9 @@
 ## 1. S1 — Adaptador editorial Kitsu
 
-- [ ] 1.1 Definir el contrato de ámbito, página, episodio y evidencia. Verificar IDs canónicos y pertenencia, incluidos IDs grandes, especial independiente y dos obras con la misma numeración.
-- [ ] 1.2 Normalizar números absolutos y relativos, títulos, sinopsis, thumbnail, duración y fechas. Verificar `airdate`, fecha inválida, día civil, fecha futura, campos ausentes y payload estructural inválido.
-- [ ] 1.3 Integrar transporte y gates inyectables. Probar máximo de 20 por página, presupuesto total, espaciado, host, ruta, offset, ciclos, IDs repetidos, cancelación, timeout y 429 con y sin `Retry-After`.
-- [ ] 1.4 Cerrar checkpoint S1 con fixtures de anime terminado, en emisión, anunciado y especial. Registrar resultados del adaptador, cero red externa en TEST, ninguna consulta por episodio y gate de producción cerrado.
+- [x] 1.1 Definir el contrato de ámbito, página, episodio y evidencia. Verificar IDs canónicos y pertenencia, incluidos IDs grandes, especial independiente y dos obras con la misma numeración.
+- [x] 1.2 Normalizar números absolutos y relativos, títulos, sinopsis, thumbnail, duración y fechas. Verificar `airdate`, fecha inválida, día civil, fecha futura, campos ausentes y payload estructural inválido.
+- [x] 1.3 Integrar transporte y gates inyectables. Probar máximo de 20 por página, presupuesto total, espaciado, host, ruta, offset, ciclos, IDs repetidos, cancelación, timeout y 429 con y sin `Retry-After`.
+- [x] 1.4 Cerrar checkpoint S1 con fixtures de anime terminado, en emisión, anunciado y especial. Registrar resultados del adaptador, cero red externa en TEST, ninguna consulta por episodio y gate de producción cerrado.
 
 ## 2. S2 — Inventario y persistencia
 
