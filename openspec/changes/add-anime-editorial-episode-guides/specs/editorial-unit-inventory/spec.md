@@ -1,0 +1,38 @@
+## ADDED Requirements
+
+### Requirement: Inventario por obra Kitsu
+Cada anime guardado elegible con referencia Kitsu válida MUST tener un alcance editorial propio. Cada unidad MUST conservar un UUID durable vinculado a proveedor, obra, espacio de nombres e ID de episodio. El inventario MUST conservar la numeración absoluta y relativa, títulos, sinopsis, thumbnail, duración y fechas cuando estén disponibles y sean válidos. Los campos opcionales ausentes o inválidos MUST quedar desconocidos. Temporadas, secuelas y especiales referenciados como obras propias MUST permanecer independientes.
+
+#### Scenario: Numeración compartida entre obras
+- **WHEN** dos obras Kitsu contienen un episodio número 1 o una guía TMDB contiene un ID externo igual
+- **THEN** cada unidad conserva su identidad y ámbito, sin temporada sintética ni agrupación por coincidencia
+
+#### Scenario: Registro válido con metadata incompleta
+- **WHEN** Kitsu devuelve un ID válido con fecha inválida y sin título
+- **THEN** el sistema conserva la unidad y muestra los campos desconocidos sin inventar valores
+
+### Requirement: Descarga Kitsu acotada y reanudable
+El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registros por acción explícita, deduplicar por alcance y validar host, ruta, identidad, avance y coherencia entre páginas. MUST revalidar la continuación ante cambios y separar el progreso de descarga del de consumo. Un bloque válido MUST poder incorporarse como parcial sin duplicar IDs. Un ciclo, identidades repetidas o contradictorias, cambio de ámbito, cancelación, timeout, 429 o fallo intermedio MUST conservar el último inventario consistente, con reintento explícito cuando corresponda.
+
+#### Scenario: Presupuesto agotado con páginas pendientes
+- **WHEN** se valida el bloque y quedan páginas por consultar
+- **THEN** se guarda como parcial y se ofrece continuar con revalidación
+
+#### Scenario: Continuación contradictoria o fallida
+- **WHEN** cambia una página revalidada, se repite un ID o falla una solicitud del bloque
+- **THEN** no se agrega ese bloque y se conserva el inventario consistente, indicando reinicio cuando haya contradicción
+
+### Requirement: Evidencia y disponibilidad editorial Kitsu
+El sistema MUST distinguir total declarado, registros conocidos, recorrido paginado, disponibilidad individual, fechas pasadas, previstas y sin confirmar, y progreso personal. MUST mostrar fuente y fecha de consulta, distinguir inventario desconocido, vacío observado, parcial y de recorrido completo, y mantener lectura offline con indicación de antigüedad al vencer a los siete días. MUST conservar fechas futuras explícitas y su procedencia, incluida la próxima fecha informada cuando exista. Una fecha pasada MUST indicar evidencia editorial según fuente y MUST NOT afirmar disponibilidad en streaming. La completitud del recorrido MUST NOT acreditar estreno, habilitar un denominador sin evidencia suficiente ni provocar retiros o cambios de estado. El sistema MUST NOT acreditar automáticamente, inferir periodicidad ni crear registros desde el total declarado.
+
+#### Scenario: Doce declarados y ocho con fecha pasada
+- **WHEN** hay doce declarados, ocho registros con fecha pasada y cuatro con fechas futuras informadas
+- **THEN** se muestran esos recuentos y la próxima fecha prevista según Kitsu, separados de las marcas personales y de la integridad del recorrido
+
+#### Scenario: Fechas insuficientes
+- **WHEN** hay doce declarados y solo ocho fechas pasadas, y el resto carece de fechas o filas
+- **THEN** no se atribuye un estreno pendiente confirmado ni se inventan fechas o unidades
+
+#### Scenario: Inventario vacío, desconocido y vencido
+- **WHEN** una consulta válida devuelve cero filas, nunca hubo consulta válida o un inventario existente vence
+- **THEN** se distingue cero observado de cobertura desconocida y el vencido sigue consultable y operable offline
