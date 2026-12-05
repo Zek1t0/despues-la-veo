@@ -11,6 +11,13 @@ Cada anime guardado elegible con referencia Kitsu válida MUST tener un alcance 
 - **WHEN** Kitsu devuelve un ID válido con fecha inválida y sin título
 - **THEN** el sistema conserva la unidad y muestra los campos desconocidos sin inventar valores
 
+### Requirement: Descriptor durable de episodio editorial Kitsu
+El sistema MUST conservar un descriptor editorial explícito, separado del cursor personal, con número absoluto entero o fraccionario o ausente, número relativo opcional y temporada declarada opcional. MUST conservar identidad y elegibilidad de las decisiones explícitas cuando falte numeración. El descriptor MUST NOT cambiar la validación de coordenadas manuales ni inventar números o grupos.
+
+#### Scenario: Numeración fraccionaria, ausente o repetida
+- **WHEN** una obra tiene episodios 2, 2.5, 3 y sin número, o dos unidades con el mismo número
+- **THEN** la guía conserva las diferencias y la ausencia, identifica cada unidad por referencia y UUID y permite restaurarla offline
+
 ### Requirement: Descarga Kitsu acotada y reanudable
 El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registros por acción explícita, deduplicar por alcance y validar host, ruta, identidad, avance y coherencia entre páginas. MUST revalidar la continuación ante cambios y separar el progreso de descarga del de consumo. Un bloque válido MUST poder incorporarse como parcial sin duplicar IDs. Un ciclo, identidades repetidas o contradictorias, cambio de ámbito, cancelación, timeout, 429 o fallo intermedio MUST conservar el último inventario consistente, con reintento explícito cuando corresponda.
 

@@ -32,13 +32,15 @@ Los inventarios elegibles Kitsu, TMDB y manuales MUST permitir buscar episodios 
 ### Requirement: Páginas locales navegables
 La vista granular MUST ofrecer anterior, siguiente y edición directa del número de página válido, con total calculado sobre el inventario local según búsqueda y filtros vigentes. MUST conservar virtualización y usar lecturas acotadas, sin cargar todo el inventario para saltar ni solicitar páginas del proveedor.
 
+El ámbito Kitsu MUST ordenar por número absoluto ascendente, con episodios sin número al final y UUID como desempate. Búsqueda, ventanas y restauración MUST compartir ese orden. La búsqueda por número MUST reconocer valores fraccionarios y numeración relativa sin alterar el orden.
+
 #### Scenario: Salto en un inventario extenso filtrado
 - **WHEN** se ingresa una página válida para la vista filtrada
 - **THEN** se muestra esa página y el total local aplicable, con lecturas acotadas
 - **AND** una entrada fuera del rango conserva la página y muestra el error
 
 ### Requirement: Posición de navegación local recuperable
-La vista MUST recordar la posición por título y ámbito y restaurarla al volver y después de reiniciar. MUST preferir el ancla por identidad durable y usar como alternativa una página válida, ajustada a los resultados actuales. La preferencia MUST permanecer local sin modificar cursor personal, marcas, SQLite v10 ni Backup v11.
+La vista MUST recordar la posición por título y ámbito y restaurarla al volver y después de reiniciar. MUST preferir el ancla por identidad durable y usar como alternativa una página válida, ajustada a los resultados actuales. La preferencia MUST permanecer local, excluida del backup y sin modificar cursor personal, marcas ni esquema SQLite.
 
 #### Scenario: Cambio de orden o desaparición del ancla
 - **WHEN** se vuelve a Episodios tras reordenar el inventario o retirar el ancla de la vista
@@ -50,6 +52,10 @@ Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar
 #### Scenario: Selección en otra página con cobertura parcial
 - **WHEN** se selecciona una unidad y se solicita marcar hasta ella en una guía parcial
 - **THEN** la vista previa incluye unidades elegibles conocidas aunque estén fuera de la página o de la búsqueda, indica alcance y parcialidad y exige confirmación antes de mutar
+
+#### Scenario: Episodio Kitsu sin número absoluto
+- **WHEN** la unidad seleccionada carece de número absoluto, aunque tenga número relativo
+- **THEN** conserva el marcado y desmarcado explícitos, pero no puede definir un extremo de Marcar hasta aquí ni incluirse en el intervalo de otro episodio
 
 #### Scenario: Revisión obsoleta o lote fallido
 - **WHEN** cambia la revisión antes de confirmar un lote o falla su escritura
