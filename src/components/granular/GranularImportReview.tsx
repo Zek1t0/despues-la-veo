@@ -11,6 +11,8 @@ import { space } from "../../theme/presentation";
 
 const PAGE_SIZE=10;
 const describe=(d:BackupDecision)=>`${d.marked?"Marcado":"Desmarcado"} · ${d.consumedOn?civilDateLabel(d.consumedOn):"Sin fecha de consumo"} · Modificado ${formatProgressConflictDate(d.updatedAt)}`;
+const unitLabel = (position: GranularConflict["coordinate"]) =>
+  "kind" in position ? position.number === null ? "Episodio sin número" : `Episodio ${position.number}` : progressPositionLabel(position);
 export function GranularImportReview({ report, apply, exportReport, close }: {
   report:GranularImport; apply:(entry:GranularConflict)=>Promise<BackupDecision>; exportReport:(value:unknown)=>Promise<void>; close:()=>void;
 }) {
@@ -63,11 +65,11 @@ export function GranularImportReview({ report, apply, exportReport, close }: {
     {entries.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map((value,offset)=>{
       if("issue" in value)return <Label key={`omit-${page}-${offset}`} muted>Omitido · {value.issue.reference}: {value.issue.reason}</Label>;
       const {entry,index}=value;
-      const label=progressPositionLabel(entry.coordinate);
-      const groupLabel=(group:string|null)=>group && !(entry.coordinate.mode==="season-episode" &&
+      const label=unitLabel(entry.coordinate);
+      const groupLabel=(group:string|null)=>group && !("mode" in entry.coordinate && entry.coordinate.mode==="season-episode" &&
         group.trim().toLocaleLowerCase()===`temporada ${entry.coordinate.season}`) ? `${group} · ` : "";
       const descriptor=groupLabel(entry.group)+label;
-      const duplicate=report.conflicts.some(other=>other!==entry && other.owner===entry.owner && progressPositionLabel(other.coordinate)===label &&
+      const duplicate=report.conflicts.some(other=>other!==entry && other.owner===entry.owner && unitLabel(other.coordinate)===label &&
         groupLabel(other.group)+label===descriptor);
       return <Card key={entry.unitId}>
         <Label heading>{entry.title}</Label>

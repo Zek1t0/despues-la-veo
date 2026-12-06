@@ -8,7 +8,7 @@ El seguimiento granular de anime depende de listas manuales aunque Kitsu ya ofre
 - Descargar, continuar y actualizar por acción explícita. Conservar el inventario local para lectura offline y mostrar su vigencia, cobertura y procedencia.
 - Distinguir total declarado, registros conocidos, integridad del recorrido, disponibilidad editorial por fecha y progreso personal. Mostrar fechas futuras informadas como previstas.
 - Admitir consultas en Web y Android de desarrollo y fixtures deterministas en TEST. Mantener cerrado el acceso público de producción y aplicar el permiso de arte a la revelación de thumbnails.
-- Mantener SQLite v10 como objetivo. Exportar Backup v12 con una representación editorial explícita e importar todas las versiones históricas admitidas, incluida v11.
+- Mantener SQLite v10 como objetivo. Exportar Backup v12 con ramas histórica y editorial e importar todas las versiones históricas admitidas, incluida v11, sin descartar registros restaurables por incompatibilidad de representación.
 - Facilitar inventarios extensos de Kitsu, TMDB y Tu lista con búsqueda local de episodios y capítulos, salto de página, restauración de navegación y la acción Marcar hasta aquí.
 - Dejar fuera del alcance la acreditación automática, retiro automático, asociación entre listas, relaciones entre obras, predicciones, calendarios, notificaciones y cambios automáticos de estado personal.
 
@@ -25,4 +25,4 @@ El seguimiento granular de anime depende de listas manuales aunque Kitsu ya ofre
 
 ## Impact
 
-Rama `feat/anime-editorial-episode-guides`, boundary S2 `8703ecbc34696191717eb6ae782192591e91293b`. Afecta al cliente Kitsu, repositorios granulares, proyección de Episodios y escritura y merge v12. El lector publicado rechaza v12 antes del merge. La prueba 2.1 debe demostrar viabilidad en SQLite v10 y round-trip v12 antes de integrar escrituras. La reversión operativa cierra la obtención remota y conserva unidades y decisiones en una versión capaz de leer los nuevos registros.
+Rama `feat/anime-editorial-episode-guides`, boundary S2 `84d7e8ac3726dc93162b92fe31a583357b3c45a5`. Afecta al cliente Kitsu, repositorios granulares, proyección de Episodios y escritura y merge v12. El lector publicado rechaza v12 antes del merge. La prueba 2.1 debe demostrar viabilidad en SQLite v10 y round-trip v12 antes de integrar escrituras. La reversión operativa cierra la obtención remota y conserva unidades y decisiones en una versión capaz de leer los nuevos registros.

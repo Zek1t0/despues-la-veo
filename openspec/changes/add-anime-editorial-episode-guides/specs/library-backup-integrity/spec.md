@@ -29,5 +29,15 @@ La exportación vigente MUST declarar v12 y conservar el contrato portable v10 y
 - **THEN** se preservan los datos portables, incluidos desmarcados, y los resultados de reimportación son semánticamente idempotentes
 
 #### Scenario: Importación de v11 histórico
-- **WHEN** se importa un Backup v11 con coordenadas y decisiones históricas
+- **WHEN** se importa un Backup v11 con coordenadas y decisiones históricas ajenas a la conversión editorial Kitsu
 - **THEN** se aplican las reglas históricas de validación y merge y no se fabrican descriptores editoriales ni evidencia de guía
+
+#### Scenario: Conversión de un episodio Kitsu inequívoco en v11
+- **WHEN** el lector histórico admite una unidad sin grupo con una única referencia episódica Kitsu válida del propietario efectivo y la coordenada es de episodio o temporada y episodio
+- **THEN** la preparación del merge MUST convertirla al descriptor editorial exportable en v12, conservando UUID conforme al merge, propietario, referencia, número, temporada explícita, marcas y fechas
+- **AND** MUST representar como desconocidos el número relativo y la temporada ausente, y MUST NOT consultar fuentes remotas
+
+#### Scenario: Conservación de otras unidades históricas
+- **WHEN** una unidad restaurable conforme al contrato v11 queda fuera de la conversión inequívoca
+- **THEN** v12 MUST conservarla en la rama histórica con coordenada, UUID, propietario efectivo, grupo, rótulo, referencias, retiro, decisiones, fechas y relojes conforme a las reglas de merge
+- **AND** MUST conservar la rama al reimportarla sin activar la unidad como episodio de la guía

@@ -9,7 +9,7 @@ import { createLibraryBackupV11 } from "../../core/libraryBackupV11";
 import { parseLibraryBackup } from "../../core/libraryBackup";
 import { downloadGranularGuide } from "../../storage/granularInventory";
 import { listGranularUnits,setGranularDecisions } from "../../storage/granularRepo";
-import { applyGranularConflict,type GranularImport } from "../../storage/granularBackup";
+import { applyGranularConflict,readGranularBackup,type GranularImport } from "../../storage/granularBackup";
 import { readGranularScreen } from "../../storage/granularPresentationRepo";
 import { getSavedTitleWithReferencesByIdWithDb } from "../../storage/savedTitleStorage";
 import { GranularPreview } from "../../components/granular/GranularPreview";
@@ -28,7 +28,7 @@ type Backup=ReturnType<typeof createLibraryBackupV11>;
 type Fixture={a:SQLite.SQLiteDatabase;b:SQLite.SQLiteDatabase};
 async function exportBackup(db:SQLite.SQLiteDatabase) {
   const data=await getLibraryBackupExportData(appearance,db);
-  return createLibraryBackupV11(data.items,data.pins,appearance,undefined,data);
+  return createLibraryBackupV11(data.items,data.pins,appearance,undefined,{ ...data, granular: await readGranularBackup(db) });
 }
 async function restore(db:SQLite.SQLiteDatabase,raw:Backup) {
   const parsed=parseLibraryBackup(JSON.stringify(raw));
@@ -109,7 +109,7 @@ export default function GranularBackupReview() {
     })}/>}
     {holding&&<Button label="Liberar escritura TEST" onPress={()=>release.current?.()}/>}
     {fixture&&report&&<GranularImportReview report={report} apply={async entry=>{
-      if(typeof window!=="undefined" && new URLSearchParams(window.location.search).get("hold") === "1" && entry.coordinate.mode==="season-episode" && entry.coordinate.episode===2){
+      if(typeof window!=="undefined" && new URLSearchParams(window.location.search).get("hold") === "1" && "mode" in entry.coordinate && entry.coordinate.mode==="season-episode" && entry.coordinate.episode===2){
         await new Promise<void>(resolve=>{release.current=resolve;setHolding(true);});
         release.current=null;setHolding(false);
       }

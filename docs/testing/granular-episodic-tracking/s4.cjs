@@ -112,7 +112,7 @@ async function main(){
   createV6(a);await evolveDatabaseSchema(a.db,6);await evolveDatabaseSchema(b.db,0);await evolveDatabaseSchema(collision.db,0);
   const empty=await snapshot(b.db);
   assert.equal(empty.version,11);assert.deepEqual(empty.granular,{enabled:[],groups:[],units:[],decisions:[]});
-  for(const bad of [{...empty,granular:undefined},{...empty,granular:[]},{...empty,version:12}])assert.equal(parseLibraryBackup(JSON.stringify(bad)).ok,false);
+  for(const bad of [{...empty,granular:undefined},{...empty,granular:[]},{...empty,version:13}])assert.equal(parseLibraryBackup(JSON.stringify(bad)).ok,false);
   assert.equal(parseLibraryBackup('{').ok,false);
   const invalid={...empty,granular:{...empty.granular,decisions:[null]}};
   assert.equal(parsed(invalid).granularIssues.length,1);

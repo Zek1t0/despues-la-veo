@@ -25,7 +25,7 @@ function label(value:unknown) {
   return result;
 }
 export const unitReferenceKey=(r:UnitReference)=>JSON.stringify([r.provider,r.parentNamespace,r.parentId,r.namespace,r.externalId]);
-function identity(row:Record<string,unknown>):Identity {
+export function parseGranularIdentity(row:Record<string,unknown>):Identity {
   if(!Array.isArray(row.references))throw Error("Faltan referencias granulares.");
   const refs=new Map<string,UnitReference>();
   for(const value of row.references){
@@ -43,7 +43,7 @@ export function parseBackupDecision(value:unknown):BackupDecision {
     throw Error("Decisión granular inválida.");
   return {itemId:word(row.itemId),unitId:granularUuid(word(row.unitId)),marked:row.marked,consumedOn:civilConsumptionDate(consumedOn),updatedAt:row.updatedAt};
 }
-function parseBlock(root:Record<string,unknown>) {
+export function parseHistoricalGranularBlock(root:Record<string,unknown>) {
   const issues:GranularIssue[]=[];
   function records<T>(field:string,parse:(value:unknown)=>T):T[] {
     const raw=root[field];
@@ -57,14 +57,14 @@ function parseBlock(root:Record<string,unknown>) {
   const groups=records<BackupGroup>("groups",value=>{
     const row=object(value), kind=row.kind;
     if(kind!=="manual"&&kind!=="season"&&kind!=="volume")throw Error("Tipo de grupo inválido.");
-    const group=identity(row);
+    const group=parseGranularIdentity(row);
     if(group.references.some(ref=>ref.provider==="tmdb"&&(ref.parentNamespace!=="tv"||ref.namespace!=="season"||kind!=="season"||!validTmdbIds(ref))))throw Error("Referencia TMDB de temporada inválida.");
     return {...group,kind,label:label(row.label)};
   });
   const units=records<BackupUnit>("units",value=>{
     const row=object(value), coordinate=parseProgressPosition(row.coordinate);
     if(!coordinate||typeof row.retired!=="boolean")throw Error("Unidad granular inválida.");
-    const unit=identity(row);
+    const unit=parseGranularIdentity(row);
     if(unit.references.some(ref=>ref.provider==="tmdb"&&(ref.parentNamespace!=="tv"||ref.namespace!=="episode"||coordinate.mode!=="season-episode"||!validTmdbIds(ref))))throw Error("Referencia TMDB de episodio inválida.");
     return {...unit, groupId:row.groupId===null?null:granularUuid(word(row.groupId)),coordinate,label:row.label===null?null:label(row.label),retired:row.retired};
   });
@@ -78,7 +78,7 @@ export function parseLibraryBackupV11(text:string) {
   try {
     const root=object(JSON.parse(text));
     if(root.version!==11)throw Error("Se esperaba backup v11.");
-    const block=parseBlock(object(root.granular));
+    const block=parseHistoricalGranularBlock(object(root.granular));
     const historical=parseLibraryBackupV10(JSON.stringify({...root,version:10}));
     if(!historical.ok)return historical;
     return {ok:true as const,payload:{...historical.payload,version:11 as const,...block}};
@@ -92,7 +92,7 @@ export function createLibraryBackupV11(
   appearance:Parameters<typeof createLibraryBackupV10>[2], exportedAt:string|undefined,
   extras:Parameters<typeof createLibraryBackupV10>[4]&{granular:GranularBackup}
 ) {
-  const {granular,granularIssues}=parseBlock(object(extras.granular));
+  const {granular,granularIssues}=parseHistoricalGranularBlock(object(extras.granular));
   const owners=new Set(items.map(item=>item.id));
   const groupOwners=new Map(granular.groups.map(group=>[group.id,group.itemId]));
   const unitOwners=new Map(granular.units.map(unit=>[unit.id,unit.itemId]));

@@ -24,7 +24,7 @@ import type { BackupValidationError } from "../../src/core/libraryBackupV1";
 
 import { type BackupAppearanceImportOutcome } from "../../src/core/libraryBackupV4";
 
-import { createLibraryBackupV11 } from "../../src/core/libraryBackupV11";
+import { createLibraryBackupV12 } from "../../src/core/libraryBackupV12";
 
 import { getLibraryBackupExportData } from "../../src/storage/libraryBackupExport";
 
@@ -316,7 +316,7 @@ export default function SettingsScreen() {
 
         await getLibraryBackupExportData(backupAvailability);
 
-      const payload = createLibraryBackupV11(items, pins, appearanceAvailability, undefined, { preferences, activity, collections, collectionMemberships, recommendations, progress, granular });
+      const payload = createLibraryBackupV12(items, pins, appearanceAvailability, undefined, { preferences, activity, collections, collectionMemberships, recommendations, progress, granular });
 
 
 
@@ -456,7 +456,7 @@ export default function SettingsScreen() {
 
         : ["Este backup v1 no contiene ni modifica pins por ausencia."]),
 
-      ...(payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11)
+      ...(payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12)
 
         ? [payload.appearance.status === "valid"
 
@@ -473,7 +473,7 @@ export default function SettingsScreen() {
       "",
 
       "La importación hace merge: no borra datos locales ausentes. Puede recuperar colecciones o membresías eliminadas.",
-        ...((payload.version === 9 || payload.version === 10 || payload.version === 11) ? [`Colecciones válidas: ${payload.collections.length}. Membresías: ${payload.collectionMemberships.length}. Recomendaciones: ${payload.recommendations?.length ?? 0}.`] : []),
+        ...((payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12) ? [`Colecciones válidas: ${payload.collections.length}. Membresías: ${payload.collectionMemberships.length}. Recomendaciones: ${payload.recommendations?.length ?? 0}.`] : []),
 
       "Sólo actualiza coincidencias del mismo medio cuando el backup es más reciente; conserva los cambios locales iguales o más recientes.",
 
@@ -482,7 +482,7 @@ export default function SettingsScreen() {
       "",
 
       ...((progressReport || granularReport) ? ["El informe temporal anterior será reemplazado. Exportalo antes si querés conservarlo."] : []),
-      ...(payload.version === 10 || payload.version === 11 ? [`Progreso: ${payload.progress.length} válidos, ${payload.progressIssues.length} inválidos. Ante diferencias se conserva LOCAL; no se elige por reloj ni número.`] : ["Este backup histórico no modifica el progreso local."]),
+      ...(payload.version === 10 || payload.version === 11 || payload.version === 12 ? [`Progreso: ${payload.progress.length} válidos, ${payload.progressIssues.length} inválidos. Ante diferencias se conserva LOCAL; no se elige por reloj ni número.`] : ["Este backup histórico no modifica el progreso local."]),
       "¿Continuar?",
 
     ].join("\n");
@@ -517,7 +517,7 @@ export default function SettingsScreen() {
 
     let deferredHandle: DeferredAppearanceHandle | null = null;
 
-    let appearanceOutcome: BackupAppearanceImportOutcome = payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11)
+    let appearanceOutcome: BackupAppearanceImportOutcome = payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12)
 
       ? payload.appearance.status === "incompatible"
 
@@ -527,7 +527,7 @@ export default function SettingsScreen() {
 
       : { status: "absent" };
 
-    if ((payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11)) && payload.appearance.status === "valid") {
+    if ((payload.version === 4 || payload.version === 5 || payload.version === 6 || payload.version === 7 || (payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12)) && payload.appearance.status === "valid") {
 
       deferredHandle = reserveDeferred(payload.appearance.preference);
 
@@ -583,7 +583,7 @@ export default function SettingsScreen() {
 
         conflicts: result.conflicts,
 
-        invalid: [...payload.invalid.map(invalidProblemDetail), ...((payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11) ? [
+        invalid: [...payload.invalid.map(invalidProblemDetail), ...((payload.version === 8 || payload.version === 9 || payload.version === 10 || payload.version === 11 || payload.version === 12) ? [
           ...payload.preferenceIssues.map(reason => ({ reference: "Preferencias", reason })),
           ...payload.invalidActivity.map(reason => ({ reference: "Actividad", reason })),
           ...(result.activityIssues ?? []).map(reason => ({ reference: "Actividad", reason })),
@@ -1000,7 +1000,7 @@ export default function SettingsScreen() {
 
       <Text style={{ color: theme.global.textMuted, marginTop: 6 }}>
 
-        Export genera un .json v11 versionado. Import acepta v1–v11 y hace MERGE: no borra títulos locales ausentes del
+        Export genera un .json v12 versionado. Import acepta v1–v12 y hace MERGE: no borra títulos locales ausentes del
 
         backup y restaura relaciones mediante la identidad interna del archivo.
 

@@ -1,5 +1,6 @@
 import { civilConsumptionDate, granularCompatible, granularOrder, granularUuid } from "../core/granularTracking";
-import { nextProgressTimestamp, parseProgressPosition, type ProgressPosition } from "../core/personalProgress";
+import { historicalUnitKey, parseEditorialEpisode } from "../core/editorialEpisode";
+import { nextProgressTimestamp, parseProgressPosition, progressEligibility, type ProgressPosition } from "../core/personalProgress";
 import { initDb } from "./db";
 import { publishLibraryInvalidation } from "./libraryInvalidation";
 import { getProgressClassificationWithDb, type ProgressDatabase, type ProgressWriteDb } from "./personalProgressRepo";
@@ -112,6 +113,10 @@ export function deleteManualGranularGroup(owner: string, groupId: string, expect
       `SELECT 1 FROM granular_groups g WHERE g.owner_id=? AND g.id=?
         AND NOT EXISTS (SELECT 1 FROM granular_group_references r WHERE r.owner_id=g.owner_id AND r.entity_id=g.id)`, owner, id);
     if (!group) conflict();
+    const historical = await connection.getAllAsync<{ id: string }>(`SELECT u.id FROM granular_units u WHERE u.owner_id=? AND
+      u.group_id=? AND EXISTS(SELECT 1 FROM granular_unit_references r WHERE r.owner_id=u.owner_id AND r.entity_id=u.id AND r.provider='kitsu')`,
+      owner, id);
+    for (const unit of historical) await connection.runAsync("INSERT OR IGNORE INTO app_preferences VALUES(?, 'true', 0)", historicalUnitKey(owner, unit.id));
     await connection.runAsync("UPDATE granular_units SET group_id=NULL WHERE owner_id=? AND group_id=?", owner, id);
     await connection.runAsync("DELETE FROM granular_groups WHERE owner_id=? AND id=?", owner, id);
     await touch(connection, owner);
@@ -133,6 +138,8 @@ export function saveGranularUnit(input: UnitInput, expectedRevision: number, db?
     const { id, attach } = await resolveIdentity(connection, "unit", input);
     const coordinate = JSON.stringify(position);
     const current = await connection.getFirstAsync<UnitRow>("SELECT * FROM granular_units WHERE id=?", id);
+    if (current && "kind" in JSON.parse(current.coordinate)) conflict();
+    if (!current && input.reference?.provider === "kitsu") conflict();
     if (current?.coordinate === coordinate && current.group_id === input.groupId && current.label === input.label) return { value: id, changed: false };
     if (currentState.revision !== expectedRevision) conflict();
     await connection.runAsync(`INSERT INTO granular_units VALUES(?,?,?,?,?,?,?,?,?,0)
@@ -140,6 +147,9 @@ export function saveGranularUnit(input: UnitInput, expectedRevision: number, db?
       sort_kind=excluded.sort_kind,sort_group=excluded.sort_group,sort_whole=excluded.sort_whole,sort_fraction=excluded.sort_fraction`,
       id, input.ownerId, input.groupId, coordinate, input.label, ...granularOrder(position));
     await attachReference(connection, "unit", input.ownerId, id, attach);
+    if (input.reference?.provider === "kitsu") {
+      await connection.runAsync("INSERT OR IGNORE INTO app_preferences VALUES(?, 'true', 0)", historicalUnitKey(input.ownerId, id));
+    }
     await touch(connection, input.ownerId);
     return { value: id, changed: true };
   });
@@ -210,8 +220,21 @@ export function setGranularDecisions(owner: string, expectedListRevision: number
         FROM granular_units u LEFT JOIN granular_decisions d ON d.owner_id=u.owner_id AND d.unit_id=u.id
         WHERE u.owner_id=? AND u.id=?`, owner, intent.unitId);
       if (!row) conflict();
-      const position = parseProgressPosition(JSON.parse(row.coordinate));
-      if (!position || row.retired || !granularCompatible(classification, position, !!currentState.enabled)) conflict();
+      const raw = JSON.parse(row.coordinate);
+      if (row.retired) conflict();
+      if (raw.kind === "episode") {
+        parseEditorialEpisode(raw);
+        const eligibility = progressEligibility(classification);
+        if (classification.contentFamily !== "anime" || eligibility === "none" ||
+          (eligibility === "explicit" && !currentState.enabled) || !await connection.getFirstAsync(`
+            SELECT 1 FROM granular_unit_references r JOIN media_provider_references p ON p.saved_title_id=r.owner_id
+              AND p.provider=r.provider AND p.resource_namespace=r.parent_namespace AND p.external_id=r.parent_id
+            WHERE r.owner_id=? AND r.entity_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.namespace='episode'`,
+            owner, row.id)) conflict();
+      } else {
+        const position = parseProgressPosition(raw);
+        if (!position || !granularCompatible(classification, position, !!currentState.enabled)) conflict();
+      }
       if (row.revision != null && row.marked === Number(intent.marked) && row.consumed_on === date) {
         if (row.updated_at === undefined) conflict();
         result.push({ marked: row.marked, consumed_on: date, revision: row.revision, updated_at: row.updated_at });

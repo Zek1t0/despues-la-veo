@@ -1,15 +1,21 @@
 import { unitReferenceKey, parseBackupDecision, type BackupDecision, type BackupGroup, type BackupUnit,
   type GranularBackup, type GranularIssue, type UnitReference } from "../core/libraryBackupV11";
 import { granularOrder } from "../core/granularTracking";
+import { editorialOrder, historicalEditorialEpisode, historicalUnitKey, parseEditorialEpisode, type EditorialEpisode } from "../core/editorialEpisode";
+import { convertHistoricalEpisode, type BackupUnitV12, type GranularBackupV12 } from "../core/libraryBackupV12";
 import { nextProgressTimestamp, type ProgressPosition } from "../core/personalProgress";
 import { mutation, touch } from "./granularRepo";
 import { identityWithDb } from "./personalProgressBackupImport";
 import type { ProgressDatabase, ProgressReadDb, ProgressWriteDb } from "./personalProgressRepo";
 
 type Kind = "group"|"unit";
-type Entity = BackupGroup|BackupUnit;
+type Entity = BackupGroup|BackupUnitV12;
+
+function unitPosition(unit: BackupUnitV12) {
+  return "editorial" in unit ? unit.editorial : unit.coordinate;
+}
 type DecisionRow = { marked:number; consumed_on:string|null; updated_at:number; revision:number };
-export type GranularConflict = { owner:string; unitId:string; title:string; group:string|null; coordinate:ProgressPosition;
+export type GranularConflict = { owner:string; unitId:string; title:string; group:string|null; coordinate:ProgressPosition | EditorialEpisode;
   local:BackupDecision; incoming:BackupDecision; revision:number; identity:string };
 export type GranularImport = { inserted:number; preservedEqual:number; issues:GranularIssue[]; conflicts:GranularConflict[]; changedIds:string[] };
 
@@ -50,6 +56,20 @@ export async function readGranularBackup(db: ProgressReadDb):Promise<GranularBac
     decisions:decisions.map(row=>decisionValue(row.owner_id,row.unit_id,row))};
 }
 
+export async function readGranularBackupV12(db: ProgressReadDb, convertExisting = false): Promise<GranularBackupV12> {
+  const saved = await readGranularBackup(db);
+  const historical = new Set(convertExisting && saved.units.length ? (await db.getAllAsync<{ key: string }>(
+    "SELECT key FROM app_preferences WHERE key GLOB 'granular.historical:*'")).map(row => row.key) : []);
+  return { ...saved, units: saved.units.map(unit => {
+    if (!("kind" in unit.coordinate)) return convertExisting &&
+      !historical.has(historicalUnitKey(unit.itemId, unit.id)) ? convertHistoricalEpisode(unit) : unit;
+    const { coordinate, ...fields } = unit;
+    if (fields.groupId !== null) throw Error("Una unidad editorial no admite grupo.");
+    return { ...fields, groupId: null, editorial: parseEditorialEpisode(coordinate) };
+  }) };
+}
+
+
 async function savepoint<T>(db:ProgressWriteDb, action:()=>Promise<T>):Promise<T> {
   await db.runAsync("SAVEPOINT granular_record");
   try{
@@ -82,7 +102,7 @@ async function invalidateEvidence(db:ProgressWriteDb,owner:string,season:number,
     )`,owner,ref.parentId,unitId,Number(retired),season,owner,groupId,ref.parentId);
 }
 async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Entity[], titleMap:Map<string,string>, groups:Map<string,string>,
-  result:GranularImport, changed:Set<string>) {
+  result:GranularImport, changed:Set<string>, preserveHistorical = false) {
   type Plan={source:string; owner:string; target:string; value:Entity; groupId:string|null};
   const resolved=new Map<string,string>(), byTarget=new Map<string,Plan[]>();
   const rejectedSources=new Set<string>(), references=new Map<string,Set<string>>();
@@ -120,7 +140,7 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
     sourceTargets.set(plan.source,target);
   }
   const content=(p:Plan)=>JSON.stringify([p.owner,p.groupId,p.value.references,
-    "coordinate" in p.value ? [p.value.coordinate,p.value.retired,p.value.label] : [p.value.kind,p.value.label]]);
+    "groupId" in p.value ? [unitPosition(p.value),p.value.retired,p.value.label] : [p.value.kind,p.value.label]]);
   for(const [target,plans] of byTarget){
     const first=plans[0], {owner,value,groupId}=first;
     if(plans.some(p=>rejectedSources.has(p.source)||content(p)!==content(first)||
@@ -131,25 +151,52 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
       const outcome=await savepoint(db,async()=>{
         const local=await getEntity(db,kind,target);
         if(local&&local.owner_id!==owner)throw Error("Propietario granular incompatible.");
-        const divergent=!!local&&("coordinate" in value?
-          local.group_id!==groupId||local.coordinate!==JSON.stringify(value.coordinate)||local.label!==value.label||local.retired!==Number(value.retired):
+        let converted = false;
+        if (local?.coordinate && "editorial" in value && !("kind" in JSON.parse(local.coordinate))) {
+          const refs = await listReferences(db, "unit", owner, target);
+          const frozen = await db.getFirstAsync("SELECT 1 FROM app_preferences WHERE key=?", historicalUnitKey(owner, target));
+          const descriptor = !frozen && refs.length === 1 && unitReferenceKey(refs[0]) === unitReferenceKey(value.references[0]) ?
+            historicalEditorialEpisode({ coordinate: JSON.parse(local.coordinate), groupId: local.group_id ?? null, references: refs }) : null;
+          if (descriptor) {
+            local.coordinate = JSON.stringify(descriptor);
+            await db.runAsync(`UPDATE granular_units SET coordinate=?,sort_kind=?,sort_group=?,sort_whole=?,sort_fraction=?
+              WHERE owner_id=? AND id=?`, local.coordinate, ...editorialOrder, owner, target);
+            converted = true;
+          }
+        }
+        if (local?.coordinate && "groupId" in value &&
+            ("kind" in JSON.parse(local.coordinate)) !== ("editorial" in value)) {
+          throw Error("La referencia pertenece a una unidad de otra rama granular.");
+        }
+        const divergent=!!local&&("groupId" in value?
+          local.group_id!==groupId||local.coordinate!==JSON.stringify(unitPosition(value))||local.label!==value.label||local.retired!==Number(value.retired):
           local.kind!==value.kind||local.label!==value.label);
         if(!local){
-          if("coordinate" in value)await db.runAsync("INSERT INTO granular_units VALUES(?,?,?,?,?,?,?,?,?,?)",
-            target,owner,groupId,JSON.stringify(value.coordinate),value.label,...granularOrder(value.coordinate),Number(value.retired));
+          if("groupId" in value)await db.runAsync("INSERT INTO granular_units VALUES(?,?,?,?,?,?,?,?,?,?)",
+            target,owner,groupId,JSON.stringify(unitPosition(value)),value.label,
+            ...("editorial" in value ? editorialOrder : granularOrder(value.coordinate)),Number(value.retired));
           else await db.runAsync("INSERT INTO granular_groups VALUES(?,?,?,?)",target,owner,value.kind,value.label);
         }
-        let wrote=!local;
+        let wrote=!local || converted;
+        if (preserveHistorical && "coordinate" in value && value.references.some(ref => ref.provider === "kitsu")) {
+          await db.runAsync("INSERT OR IGNORE INTO app_preferences VALUES(?, 'true', 0)", historicalUnitKey(owner, target));
+        }
         for(const ref of value.references)if(!await referenceTarget(db,kind,ref)){
           await db.runAsync(`INSERT INTO granular_${kind}_references VALUES(?,?,?,?,?,?,?)`,owner,target,...referenceParams(ref));
           wrote=true;
           const coordinate=local?.coordinate?JSON.parse(local.coordinate) as ProgressPosition:"coordinate" in value?value.coordinate:undefined;
           if(coordinate?.mode==="season-episode" && "coordinate" in value)await invalidateEvidence(db,owner,coordinate.season,ref,target,local ? local.group_id??null : groupId,local ? local.retired===1 : value.retired);
+          if ("editorial" in value) await db.runAsync(`UPDATE granular_guide_snapshots
+            SET status='stale',revision=revision+1 WHERE owner_id=? AND series_id=? AND status<>'stale'`,
+            owner, `kitsu:anime:${ref.parentId}`);
           if(kind==="group"&&ref.provider==="tmdb"){
             await db.runAsync(`UPDATE granular_guide_snapshots SET status='stale',revision=revision+1 WHERE
               owner_id=? AND series_id=? AND status='accredited' AND json_extract(payload,'$.guide.id')=?`,owner,ref.parentId,ref.externalId);
           }
         }
+        if (converted && "editorial" in value) await db.runAsync(`UPDATE granular_guide_snapshots
+          SET status='stale',revision=revision+1 WHERE owner_id=? AND series_id=? AND status<>'stale'`,
+          owner, `kitsu:anime:${value.references[0].parentId}`);
         if(wrote)await touch(db,owner);
         return {wrote,divergent};
       });
@@ -166,7 +213,7 @@ async function decisionContext(db:ProgressWriteDb,owner:string,id:string) {
   const title=await identityWithDb(db,owner), refs=await listReferences(db,"unit",owner,id);
   const group=unit.group_id?await getEntity(db,"group",unit.group_id):null;
   const groupRefs=unit.group_id?await listReferences(db,"group",owner,unit.group_id):[];
-  return {title:title.title,group:group?.label??null,coordinate:JSON.parse(unit.coordinate) as ProgressPosition,
+  return {title:title.title,group:group?.label??null,coordinate:JSON.parse(unit.coordinate) as ProgressPosition | EditorialEpisode,
     identity:JSON.stringify([title.key,unit,refs,group,groupRefs])};
 }
 async function readDecision(db:ProgressWriteDb,owner:string,id:string) {
@@ -178,10 +225,12 @@ async function writeDecision(db:ProgressWriteDb,value:BackupDecision,revision:nu
     value.itemId,value.unitId,Number(value.marked),value.consumedOn,value.updatedAt,revision);
   await touch(db,value.itemId);
 }
-export async function mergeGranularWithDb(db:ProgressWriteDb, data:GranularBackup, issues:GranularIssue[], titleMap:Map<string,string>):Promise<GranularImport> {
+export async function mergeGranularWithDb(db:ProgressWriteDb, data:GranularBackupV12, issues:GranularIssue[], titleMap:Map<string,string>,
+  convertV11 = false, preserveHistorical = false):Promise<GranularImport> {
   const result:GranularImport={inserted:0,preservedEqual:0,issues:[...issues],conflicts:[],changedIds:[]}, changed=new Set<string>();
   const groups=await mergeEntities(db,"group",data.groups,titleMap,new Map(),result,changed);
-  const units=await mergeEntities(db,"unit",data.units,titleMap,groups,result,changed);
+  const candidates = convertV11 ? data.units.map(unit => "coordinate" in unit ? convertHistoricalEpisode(unit) : unit) : data.units;
+  const units=await mergeEntities(db,"unit",candidates,titleMap,groups,result,changed, preserveHistorical || convertV11);
   for(const source of new Set(data.enabled.map(id=>titleMap.get(id)))){
     if(!source){result.issues.push({reference:"Habilitación",reason:"Título sin destino efectivo."});continue;}
     try{

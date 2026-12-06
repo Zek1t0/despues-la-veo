@@ -18,6 +18,11 @@ El sistema MUST conservar un descriptor editorial explícito, separado del curso
 - **WHEN** una obra tiene episodios 2, 2.5, 3 y sin número, o dos unidades con el mismo número
 - **THEN** la guía conserva las diferencias y la ausencia, identifica cada unidad por referencia y UUID y permite restaurarla offline
 
+#### Scenario: Referencia ocupada por una unidad histórica
+- **WHEN** la descarga encuentra un episodio cuya referencia pertenece a una unidad conservada en la rama histórica
+- **THEN** el sistema MUST preservar la unidad y diagnosticar el conflicto sin adoptar, dividir ni duplicar su identidad
+- **AND** MUST permitir incorporar otros episodios válidos con cobertura conservadora
+
 ### Requirement: Descarga Kitsu acotada y reanudable
 El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registros por acción explícita, deduplicar por alcance y validar host, ruta, identidad, avance y coherencia entre páginas. MUST revalidar la continuación ante cambios y separar el progreso de descarga del de consumo. Un bloque válido MUST poder incorporarse como parcial sin duplicar IDs. Un ciclo, identidades repetidas o contradictorias, cambio de ámbito, cancelación, timeout, 429 o fallo intermedio MUST conservar el último inventario consistente, con reintento explícito cuando corresponda.
 
