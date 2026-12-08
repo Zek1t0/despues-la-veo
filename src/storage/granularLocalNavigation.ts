@@ -8,10 +8,11 @@ import { runSerializedStorageMutation } from "./storageMutationQueue";
 
 export type LocalUnitScope = { ownerId: string } & (
   { source: "manual"; group?: string | null } |
+  { source: "history" } |
   { source: "tmdb"; seriesId: string; season: number; group?: string | null; language?: string } |
   { source: "kitsu"; animeId: string }
 );
-export type LocalUnitFilter = { query?: string; status?: "active" | "retired" | "marked" | "pending" };
+export type LocalUnitFilter = { query?: string; status?: "active" | "retired" | "marked" | "pending"; unitIds?: readonly string[]; announcedAfter?: string };
 type SqlValue = string | number | null;
 type Row = GranularRow & { editorialNumber: number | null; airDate: string | null };
 type Page = { revision: number; page: number; pages: number; total: number; rows: GranularRow[] };
@@ -22,6 +23,8 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter) {
   const editorialNumber = "json_extract(u.coordinate,'$.number')";
   if ("group" in scope && scope.group !== undefined) { predicates.push("u.group_id IS ?"); values.push(scope.group); }
   if (scope.source === "manual") predicates.push(`NOT EXISTS(${reference})`);
+  if (scope.source === "history") predicates.push(`EXISTS(${reference} AND r.provider='kitsu')`, "json_extract(u.coordinate,'$.mode') IS NOT NULL");
+  if (filter.unitIds) { predicates.push("u.id IN (SELECT value FROM json_each(?))"); values.push(JSON.stringify(filter.unitIds)); }
   if (scope.source === "tmdb") {
     predicates.push(`EXISTS(${reference} AND r.provider='tmdb' AND r.parent_namespace='tv' AND r.parent_id=? AND r.namespace='episode')`,
       "u.sort_kind=1 AND u.sort_group=?");
@@ -33,6 +36,18 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter) {
       `EXISTS(SELECT 1 FROM media_provider_references p WHERE p.saved_title_id=u.owner_id AND p.provider='kitsu'
         AND p.resource_namespace='anime' AND p.external_id=?)`);
     values.push(scope.animeId, scope.animeId);
+    if (filter.announcedAfter) {
+      predicates.push(`u.id IN (
+        WITH announced AS MATERIALIZED (
+          SELECT json_extract(e.value,'$.reference.externalId') AS external_id
+          FROM granular_guide_snapshots s, json_each(s.payload,'$.episodes') e
+          WHERE s.owner_id=? AND s.series_id=? AND s.language='' AND s.season=0
+            AND COALESCE(json_extract(e.value,'$.airDate.date'),json_extract(e.value,'$.lastKnownAirDate.date'))>?
+        )
+        SELECT r.entity_id FROM announced a JOIN granular_unit_references r ON r.external_id=a.external_id
+        WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode')`);
+      values.push(scope.ownerId, `kitsu:anime:${scope.animeId}`, filter.announcedAfter, scope.ownerId, scope.animeId);
+    }
   }
   if (filter.status === "active") predicates.push("u.retired=0");
   if (filter.status === "retired") predicates.push("u.retired=1");
@@ -72,7 +87,7 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter) {
 function preferenceKey(scope: LocalUnitScope) {
   return "granular.navigation:" + JSON.stringify([scope.ownerId, scope.source, scope.source === "kitsu" ? scope.animeId :
     scope.source === "tmdb" ? [scope.seriesId, scope.season, scope.language ?? "es-AR", scope.group === undefined ? "all" : scope.group] :
-      [scope.group === undefined ? "all" : scope.group]]);
+      [scope.source === "manual" && scope.group !== undefined ? scope.group : "all"]]);
 }
 
 export async function saveGranularNavigation(scope: LocalUnitScope, anchor: string | null, page: number, database?: ProgressDatabase) {
@@ -126,47 +141,105 @@ export async function readLocalUnitPage(scope: LocalUnitScope, filter: LocalUnit
   });
 }
 
+// A historical unit may have several references. Use the latest applicable date
+// so an earlier date on another reference cannot bypass explicit confirmation.
+export async function readHistoricalUnitDatesWithDb(db: ProgressWriteDb, ownerId: string, ids: readonly string[]) {
+  const rows = await db.getAllAsync<{ id: string; date: string }>(`
+    WITH selected(id) AS (SELECT value FROM json_each(?)), dates AS (
+      SELECT r.entity_id AS id, COALESCE(json_extract(e.value,'$.airDate.date'),
+        json_extract(e.value,'$.lastKnownAirDate.date')) AS date
+      FROM selected JOIN granular_unit_references r ON r.entity_id=selected.id
+      JOIN granular_guide_snapshots s ON s.owner_id=r.owner_id AND s.series_id='kitsu:anime:'||r.parent_id
+        AND s.language='' AND s.season=0
+      JOIN json_each(s.payload,'$.episodes') e ON json_extract(e.value,'$.reference.externalId')=r.external_id
+      WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.namespace='episode'
+      UNION ALL
+      SELECT r.entity_id, json_extract(m.value,'$.airDate')
+      FROM selected JOIN granular_unit_references r ON r.entity_id=selected.id
+      JOIN granular_guide_snapshots s ON s.owner_id=r.owner_id AND s.series_id=r.parent_id
+      JOIN json_each(s.payload,'$.members') m ON json_extract(m.value,'$.unitId')=r.entity_id
+        AND CAST(json_extract(m.value,'$.id') AS TEXT)=r.external_id
+      WHERE r.owner_id=? AND r.provider='tmdb' AND r.parent_namespace='tv' AND r.namespace='episode'
+    )
+    SELECT id,max(date) AS date FROM dates WHERE date IS NOT NULL GROUP BY id`, JSON.stringify(ids), ownerId, ownerId);
+  return new Map(rows.map(({ id, date }) => [id, date]));
+}
+
+export async function readHistoricalUnitDates(ownerId: string, ids: readonly string[], database?: ProgressDatabase) {
+  return runSerializedStorageMutation(async () => readHistoricalUnitDatesWithDb(database ?? await initDb(), ownerId, ids));
+}
+
+export async function assertLocalUnitSelectionWithDb(db: ProgressWriteDb, scope: LocalUnitScope, ids: readonly string[]) {
+  const q = selection(scope,{status:"active"});
+  const result = await db.getFirstAsync<{total:number}>(`SELECT count(*) AS total ${q.from}
+    AND u.id IN (SELECT value FROM json_each(?))`,...q.values,JSON.stringify(ids));
+  if(result?.total!==ids.length)throw Error("El conjunto de unidades elegibles cambió.");
+}
+
 async function airDates(db: ProgressWriteDb, scope: LocalUnitScope): Promise<Map<string, string>> {
-  if (scope.source === "manual") return new Map();
+  if (scope.source === "manual" || scope.source === "history") return new Map();
   if (scope.source === "tmdb") {
     const row = await db.getFirstAsync<{ payload: string }>(`SELECT payload FROM granular_guide_snapshots
       WHERE owner_id=? AND series_id=? AND season=? AND language=?`, scope.ownerId, scope.seriesId, scope.season, scope.language ?? "es-AR");
     const members: { unitId: string; airDate: string | null }[] = row ? JSON.parse(row.payload)?.members ?? [] : [];
     return new Map(members.flatMap(member => member.airDate ? [[member.unitId, member.airDate]] : []));
   }
-  const rows = await db.getAllAsync<{ id: string; date: string }>(`SELECT r.entity_id AS id,
-    COALESCE(json_extract(e.value,'$.airDate.date'),json_extract(e.value,'$.lastKnownAirDate.date')) AS date
-    FROM granular_guide_snapshots s, json_each(s.payload,'$.episodes') e JOIN granular_unit_references r
-    ON r.owner_id=s.owner_id AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode'
-      AND r.external_id=json_extract(e.value,'$.reference.externalId')
-    WHERE s.owner_id=? AND s.series_id=? AND s.language='' AND s.season=0 AND date IS NOT NULL`,
-    scope.animeId, scope.ownerId, `kitsu:anime:${scope.animeId}`);
+  const rows = await db.getAllAsync<{ id: string; date: string }>(`
+    WITH dates AS MATERIALIZED (
+      SELECT json_extract(e.value,'$.reference.externalId') AS external_id,
+        COALESCE(json_extract(e.value,'$.airDate.date'),json_extract(e.value,'$.lastKnownAirDate.date')) AS date
+      FROM granular_guide_snapshots s, json_each(s.payload,'$.episodes') e
+      WHERE s.owner_id=? AND s.series_id=? AND s.language='' AND s.season=0
+    )
+    SELECT r.entity_id AS id,d.date FROM dates d JOIN granular_unit_references r ON r.external_id=d.external_id
+    WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=?
+      AND r.namespace='episode' AND d.date IS NOT NULL`,
+    scope.ownerId, `kitsu:anime:${scope.animeId}`, scope.ownerId, scope.animeId);
   return new Map(rows.map(row => [row.id, row.date]));
 }
 
 type Candidate = { unitId: string; expectedRevision: number | null; airDate: string | null };
 type Interval = Readonly<{ scope: LocalUnitScope; revision: number; ids: readonly Candidate[];
-  hidden: number; excluded: number; partial: boolean }>;
+  hidden: number; excluded: number; partial: boolean; reset?: true }>;
 
-export async function prepareGranularInterval(scope: LocalUnitScope, selected: readonly string[], visible: readonly string[],
-  database?: ProgressDatabase, now = Date.now()): Promise<Interval> {
-  if (selected.length !== 1) throw Error("Seleccioná una unidad.");
-  const endpoint = granularUuid(selected[0]);
+async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly string[], visible: readonly string[],
+  database?: ProgressDatabase, now = Date.now(), previewOnly = false) {
+  if (scope.source === "history") throw Error("Marcar hasta aquí no está disponible para unidades históricas.");
+  if (selected.length < 1 || selected.length > 2 || new Set(selected).size !== selected.length) throw Error("Seleccioná uno o dos límites distintos.");
+  const endpoints = selected.map(granularUuid);
   return runSerializedStorageMutation(async () => {
     const db = database ?? await initDb();
     let result!: Interval;
+    let hasPending = false;
     await db.withTransactionAsync(async () => {
       const { revision } = await state(db, scope.ownerId);
       const q = selection(scope, {});
-      const target = await db.getFirstAsync<Row>(`SELECT u.*,${q.editorialNumber} AS editorialNumber ${q.from} AND u.id=?`, ...q.values, endpoint);
-      if (!target || target.retired || (scope.source === "kitsu" && target.editorialNumber === null)) throw Error("Extremo no elegible.");
-      const end = scope.source === "kitsu" ? `AND (${q.editorialNumber},u.id)<=(?,?)` :
-        "AND (u.sort_kind,u.sort_group,u.sort_whole,u.sort_fraction,u.id)<=(?,?,?,?,?)";
-      const limit: SqlValue[] = scope.source === "kitsu" ? [target.editorialNumber, endpoint] :
-        [target.sort_kind, target.sort_group, target.sort_whole, target.sort_fraction, endpoint];
+      const targets = await db.getAllAsync<Row>(`SELECT u.*, ${q.editorialNumber} AS editorialNumber ${q.from}
+        AND u.id IN (SELECT value FROM json_each(?)) ORDER BY ${q.order}`, ...q.values, JSON.stringify(endpoints));
+      if (targets.length !== endpoints.length || targets.some(row => row.retired || (scope.source === "kitsu" && row.editorialNumber === null))) {
+        throw Error("Extremo no elegible.");
+      }
+      const lower = targets.length === 2 ? targets[0] : null;
+      const upper = targets[targets.length - 1];
+      if (lower && scope.source === "manual" && lower.group_id !== upper.group_id) throw Error("Seleccioná unidades del mismo grupo.");
+      const rangeScope = lower && scope.source === "manual" ? {...scope,group:lower.group_id} : scope;
+      const range = selection(rangeScope, {});
+      const tuple = scope.source === "kitsu" ? [q.editorialNumber,"u.id"] : ["u.sort_kind","u.sort_group","u.sort_whole","u.sort_fraction","u.id"];
+      const valuesFor = (row: Row): SqlValue[] => scope.source === "kitsu" ? [row.editorialNumber,row.id] :
+        [row.sort_kind,row.sort_group,row.sort_whole,row.sort_fraction,row.id];
+      const compare = (operator: ">=" | "<=") => `AND (${tuple.join(",")})${operator}(${tuple.map(()=>"?").join(",")})`;
+      const boundary = `${compare("<=")} ${lower?compare(">="):""}`;
+      const args = [...range.values,...valuesFor(upper),...(lower?valuesFor(lower):[])];
+      if (previewOnly) {
+        const pending = await db.getFirstAsync<{found:number}>(`SELECT 1 AS found ${range.from} ${boundary}
+          AND u.retired=0 AND COALESCE(d.marked,0)=0 LIMIT 1`,...args);
+        result = {scope:rangeScope,revision,ids:[],hidden:0,excluded:0,partial:false};
+        hasPending = !!pending;
+        return;
+      }
       const rows = await db.getAllAsync<{ id: string; marked: number | null; revision: number | null; retired: number }>(
-        `SELECT u.id,d.marked,d.revision,u.retired ${q.from} ${end} ORDER BY ${q.order}`, ...q.values, ...limit);
-      const dates = await airDates(db, scope), shown = new Set(visible);
+        `SELECT u.id,d.marked,d.revision,u.retired ${range.from} ${boundary} ORDER BY ${range.order}`, ...args);
+      const dates = await airDates(db, rangeScope), shown = new Set(visible);
       const ids = rows.filter(row => !row.retired && row.marked !== 1)
         .map(row => ({ unitId: row.id, expectedRevision: row.revision, airDate: dates.get(row.id) ?? null }));
       let partial = scope.source === "kitsu";
@@ -175,52 +248,104 @@ export async function prepareGranularInterval(scope: LocalUnitScope, selected: r
           WHERE owner_id=? AND series_id=? AND season=? AND language=?`, scope.ownerId, scope.seriesId, scope.season, scope.language ?? "es-AR");
         partial = !cache || cache.status !== "accredited" || !guideEvidenceCurrent(cache.checked_at, now);
       }
-      result = Object.freeze({ scope: Object.freeze({ ...scope }), revision, ids: Object.freeze(ids.map(unit => Object.freeze(unit))),
+      result = Object.freeze({ scope: Object.freeze({ ...rangeScope }), revision, ids: Object.freeze(ids.map(unit => Object.freeze(unit))),
         hidden: ids.filter(unit => !shown.has(unit.unitId)).length, excluded: rows.length - ids.length, partial });
     });
-    return result;
+    return {plan:result,hasPending};
+  });
+}
+
+export async function prepareGranularInterval(scope: LocalUnitScope, selected: readonly string[], visible: readonly string[],
+  database?: ProgressDatabase, now = Date.now()): Promise<Interval> {
+  return (await resolveGranularInterval(scope,selected,visible,database,now)).plan;
+}
+
+export async function hasPendingGranularInterval(scope: LocalUnitScope, selected: readonly string[], database?: ProgressDatabase) {
+  return (await resolveGranularInterval(scope,selected,[],database,Date.now(),true)).hasPending;
+}
+
+export async function prepareGranularReset(scope: LocalUnitScope, visible: readonly string[], database?: ProgressDatabase): Promise<Interval> {
+  if (scope.source === "history") throw Error("No se admite el desmarcado histórico global.");
+  return runSerializedStorageMutation(async () => {
+    const db = database ?? await initDb();
+    let plan!: Interval;
+    await db.withTransactionAsync(async () => {
+      const {revision} = await state(db,scope.ownerId);
+      const q = selection(scope,{status:"marked"});
+      const rows = await db.getAllAsync<{id:string; revision:number}>(
+        `SELECT u.id,d.revision ${q.from} ORDER BY ${q.order}`,...q.values);
+      const shown = new Set(visible);
+      const ids = rows.map(row => Object.freeze({unitId:row.id,expectedRevision:row.revision,airDate:null}));
+      plan = Object.freeze({scope:Object.freeze({...scope}),revision,ids:Object.freeze(ids),reset:true,
+        hidden:ids.filter(unit=>!shown.has(unit.unitId)).length,excluded:0,partial:false});
+    });
+    return plan;
   });
 }
 
 /** Each call confirms one explicit partition and returns the only revision that can confirm the next. */
 export function createGranularIntervalConfirmation(plan: Interval, database?: ProgressDatabase) {
+  if (plan.scope.source === "history") throw Error("Marcar hasta aquí no está disponible para unidades históricas.");
   const batches = partitionGranularSelection(plan.ids.map(unit => ({ ...unit })));
   const scope = { ...plan.scope };
   let next = 0, revision = plan.revision, busy = false;
   const status = () => ({ completed: next, pending: batches.length - next,
     confirmedUnits: batches.slice(0, next).reduce((sum, units) => sum + units.length, 0),
     pendingUnits: batches.slice(next).reduce((sum, units) => sum + units.length, 0) });
+  let executing = false, used = false;
+  async function confirm(index: number, approvedFuture: Iterable<string>, consumedOn: string | null, now = Date.now()) {
+    if (busy || index !== next || !batches[index]) throw Error("Confirmación fuera de orden.");
+    busy = true;
+    try {
+      const approved = new Set(approvedFuture);
+      const today = localCivilDay(new Date(now));
+      await setGranularDecisions(scope.ownerId, revision,
+        batches[index].map(({ unitId, expectedRevision }) => ({ unitId, expectedRevision, marked: !plan.reset, consumedOn })),
+        database, now, async db => {
+          if ((await state(db, scope.ownerId)).revision !== revision) throw Error("La revisión granular cambió.");
+          const q = selection(scope, { status: plan.reset ? "marked" : "pending" });
+          const numberPredicate = !plan.reset && scope.source === "kitsu" ? `AND ${q.editorialNumber} IS NOT NULL` : "";
+          const result = await db.getFirstAsync<{ total: number }>(`SELECT count(*) AS total ${q.from}
+            ${numberPredicate} AND u.id IN (SELECT value FROM json_each(?))`,
+            ...q.values, JSON.stringify(batches[index].map(unit => unit.unitId)));
+          if (result?.total !== batches[index].length) throw Error("El conjunto de unidades elegibles cambió.");
+          if (plan.reset) return;
+          const dates = await airDates(db, scope);
+          for (const unit of batches[index]) {
+            const date = dates.get(unit.unitId) ?? null;
+            if (date !== unit.airDate || (date !== null && date > today && !approved.has(unit.unitId))) {
+              throw Error("Revisá las fechas editoriales y confirmá los episodios futuros.");
+            }
+          }
+        });
+      revision++;
+      next++;
+      return status();
+    } finally { busy = false; }
+  }
   return {
     batches: batches.map(batch => batch.map(unit => ({ ...unit }))),
     status,
-    async confirm(index: number, approvedFuture: readonly string[], consumedOn: string | null, now = Date.now()) {
-      if (busy || index !== next || !batches[index]) throw Error("Confirmación fuera de orden.");
-      busy = true;
+    confirm(index: number, approved: readonly string[], consumedOn: string | null, now?: number) {
+      if(used)throw Error("La autorización global ya fue utilizada.");
+      return confirm(index,approved,consumedOn,now);
+    },
+    async execute(approvedFuture: readonly string[], onProgress: (value: ReturnType<typeof status>) => void | Promise<void> = () => {}) {
+      if (executing || used || next !== 0) throw Error("La operación ya fue iniciada.");
+      const approved = new Set(approvedFuture);
+      const day = localCivilDay(new Date());
+      if (!plan.reset && batches.some(batch => batch.some(unit => unit.airDate && unit.airDate > day && !approved.has(unit.unitId)))) {
+        throw Error("Confirmá los episodios futuros.");
+      }
+      executing = true;
+      used = true;
       try {
-        const approved = new Set(approvedFuture);
-        const today = localCivilDay(new Date(now));
-        await setGranularDecisions(scope.ownerId, revision,
-          batches[index].map(({ unitId, expectedRevision }) => ({ unitId, expectedRevision, marked: true, consumedOn })),
-          database, now, async db => {
-            if ((await state(db, scope.ownerId)).revision !== revision) throw Error("La revisión granular cambió.");
-            const q = selection(scope, { status: "pending" });
-            const numberPredicate = scope.source === "kitsu" ? `AND ${q.editorialNumber} IS NOT NULL` : "";
-            const result = await db.getFirstAsync<{ total: number }>(`SELECT count(*) AS total ${q.from}
-              ${numberPredicate} AND u.id IN (SELECT value FROM json_each(?))`,
-              ...q.values, JSON.stringify(batches[index].map(unit => unit.unitId)));
-            if (result?.total !== batches[index].length) throw Error("El conjunto de unidades elegibles cambió.");
-            const dates = await airDates(db, scope);
-            for (const unit of batches[index]) {
-              const date = dates.get(unit.unitId) ?? null;
-              if (date !== unit.airDate || (date !== null && date > today && !approved.has(unit.unitId))) {
-                throw Error("Revisá las fechas editoriales y confirmá los episodios futuros.");
-              }
-            }
-          });
-        revision++;
-        next++;
+        for (let index = 0; index < batches.length; index++) {
+          if (localCivilDay(new Date()) !== day) throw Error("Cambió el día. Revisá la operación.");
+          await onProgress(await confirm(index, approved, null));
+        }
         return status();
-      } finally { busy = false; }
+      } finally { executing = false; }
     },
   };
 }

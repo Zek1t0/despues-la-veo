@@ -1,5 +1,5 @@
 import { editorialOrder, parseEditorialEpisode } from "../core/editorialEpisode";
-import { guideEvidenceCurrent, localCivilDay } from "../core/granularCoverage";
+import { GUIDE_VALIDITY_MS, guideEvidenceCurrent, localCivilDay } from "../core/granularCoverage";
 import { newGranularUuid } from "../core/granularTracking";
 import { progressEligibility } from "../core/personalProgress";
 import { kitsuEpisodeScope, type KitsuEpisode, type KitsuEpisodeScope } from "../providers/kitsu/editorialEpisodes";
@@ -27,10 +27,11 @@ type Cache = {
   episodes: readonly CachedEpisode[];
   conflicts: readonly string[];
 };
-type Snapshot = { payload: string; revision: number; status: "partial" | "stale"; checked_at: number };
+type SnapshotHeader = { revision: number; status: "partial" | "stale"; checked_at: number };
+type Snapshot = SnapshotHeader & { payload: string };
 type Inventory = {
-  revision: number | null; evidence: Cache["evidence"] | null; coverage: "unknown" | "partial" | "empty" | "terminal";
-  stale: boolean; durable: number; observed: number; conserved: number;
+  revision: number | null; nextEvidenceChange: number | null; evidence: Cache["evidence"] | null; coverage: "unknown" | "partial" | "empty" | "terminal";
+  stale: boolean; durable: number; marked: number; observed: number; conserved: number;
   past: number; currentDay: number; future: number; unknown: number; next: string | null;
   retainedDates: Readonly<{ past: number; currentDay: number; future: number }>;
   continuation: Cache["continuation"]; conflicts: readonly string[];
@@ -49,6 +50,33 @@ function payload(row: Snapshot | null): Cache | null {
   if (value.kind !== "kitsu-episodes") throw Error("Snapshot editorial incompatible.");
   return value;
 }
+type ReadProjection = {
+  key: string;
+  header: SnapshotHeader | null;
+  cache: Cache | null;
+  byId: Map<string, CachedEpisode>;
+  observed: Set<string>;
+  summary?: { ownerRevision: number; day: string; now: number; validUntil: number; value: Inventory };
+};
+// Retain one parsed snapshot per connection. Every reuse verifies the persisted
+// header, including when an import invalidates or deletes the snapshot.
+const readProjections = new WeakMap<ProgressWriteDb, ReadProjection>();
+
+async function readProjection(db: ProgressWriteDb, scope: KitsuEpisodeScope) {
+  const header = await db.getFirstAsync<SnapshotHeader>(
+    `SELECT revision,status,checked_at FROM granular_guide_snapshots WHERE ${location}`, ...address(scope));
+  const key = JSON.stringify(address(scope));
+  const previous = readProjections.get(db);
+  if (previous?.key === key && previous.header?.revision === header?.revision &&
+      previous.header?.status === header?.status && previous.header?.checked_at === header?.checked_at) return previous;
+  const cache = header ? payload(await snapshot(db, scope)) : null;
+  const projection: ReadProjection = { key, header, cache,
+    byId: new Map(cache?.episodes.map(episode => [episode.reference.externalId, episode])),
+    observed: new Set(cache?.observedIds ?? []) };
+  readProjections.set(db, projection);
+  return projection;
+}
+
 async function assertOwner(db: ProgressWriteDb, scope: KitsuEpisodeScope) {
   const classification = await getProgressClassificationWithDb(db, scope.ownerId);
   if (classification.medium !== "audiovisual" || classification.contentFamily !== "anime" ||
@@ -147,7 +175,7 @@ export async function downloadKitsuInventory(input: KitsuEpisodeScope, platform:
         if (seen.has(id)) throw new KitsuError("invalid-response");
         seen.add(id);
         const result = await storeEpisode(connection, scope, episode);
-        if (result.conflict) { conflicts.add(id); continue; }
+        if (result.conflict) conflicts.add(id);
         const previous = episodes.get(id);
         const lastKnownAirDate = previous?.airDate ?? previous?.lastKnownAirDate;
         episodes.set(id, { ...episode,
@@ -190,42 +218,56 @@ export async function readKitsuInventory(input: KitsuEpisodeScope, database?: Pr
     let result!: Inventory;
     await db.withTransactionAsync(async () => {
       await assertOwner(db, scope);
-      const row = await snapshot(db, scope), cache = payload(row);
+      const projection = await readProjection(db, scope);
+      const { header: row, cache, observed: observedIds, summary } = projection;
       const today = localCivilDay(new Date(now));
+      const ownerRevision = (await state(db, scope.ownerId)).revision;
+      if (summary?.ownerRevision === ownerRevision && summary.day === today && now >= summary.now && now < summary.validUntil) {
+        result = summary.value;
+        return;
+      }
       const stale = !!row && (row.status === "stale" || !guideEvidenceCurrent(row.checked_at, now));
-      const observedIds = new Set(cache?.observedIds ?? []);
+      let validUntil = Infinity;
+      const trackFreshness = (checked: number) => {
+        if (checked > now) validUntil = Math.min(validUntil, checked);
+        else if (guideEvidenceCurrent(checked, now)) validUntil = Math.min(validUntil, checked + GUIDE_VALIDITY_MS);
+      };
+      if (row && row.status !== "stale") trackFreshness(row.checked_at);
       const dates = cache?.episodes.map(episode => {
         const id = episode.reference.externalId;
         const observed = observedIds.has(id);
+        if (observed && episode.observedAt !== undefined && !stale) trackFreshness(episode.observedAt);
         const date = hasFreshAirDate(episode, observed, stale, now) ? episode.airDate?.date ?? null : null;
         return { id, observed, date, retained: date === null ? (episode.airDate ?? episode.lastKnownAirDate)?.date ?? null : null };
       }) ?? [];
-      const counts = await db.getFirstAsync<{ durable: number; observed: number; past: number; today: number; future: number;
+      const counts = await db.getFirstAsync<{ durable: number; marked: number; observed: number; past: number; today: number; future: number;
         retainedPast: number; retainedToday: number; retainedFuture: number; next: string | null }>(`
-        WITH episodes AS (
+        WITH episodes AS MATERIALIZED (
           SELECT json_extract(e.value,'$.date') AS date, json_extract(e.value,'$.id') AS external_id,
             json_extract(e.value,'$.observed') AS observed, json_extract(e.value,'$.retained') AS retained
           FROM json_each(?) e
         )
-        SELECT count(*) AS durable, COALESCE(sum(observed),0) AS observed,
+        SELECT count(*) AS durable, COALESCE(sum(d.marked=1 AND u.retired=0),0) AS marked, COALESCE(sum(observed),0) AS observed,
           COALESCE(sum(date<?),0) AS past, COALESCE(sum(date=?),0) AS today,
           COALESCE(sum(date>?),0) AS future, min(CASE WHEN date>? THEN date END) AS next,
           COALESCE(sum(retained<?),0) AS retainedPast, COALESCE(sum(retained=?),0) AS retainedToday,
           COALESCE(sum(retained>?),0) AS retainedFuture
         FROM granular_unit_references r JOIN granular_units u ON u.owner_id=r.owner_id AND u.id=r.entity_id
+        LEFT JOIN granular_decisions d ON d.owner_id=u.owner_id AND d.unit_id=u.id
         LEFT JOIN episodes e ON e.external_id=r.external_id
         WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode'
           AND json_extract(u.coordinate,'$.kind')='episode'`,
         JSON.stringify(dates), today, today, today, today, today, today, today, scope.ownerId, scope.animeId);
-      const { durable, observed, past, today: currentDay, future, next, retainedPast, retainedToday, retainedFuture } = counts!;
+      const { durable, marked, observed, past, today: currentDay, future, next, retainedPast, retainedToday, retainedFuture } = counts!;
       const evidence = cache?.evidence ?? null;
       const coverage = !evidence ? "unknown" : evidence.traversal === "partial" || cache!.conflicts.length ||
         (evidence.relationshipCount !== null && evidence.relationshipCount !== evidence.observedCount) ? "partial" :
         evidence.observedCount === 0 ? "empty" : "terminal";
-      result = { revision: row?.revision ?? null, evidence, coverage, stale, durable, observed, conserved: durable - observed,
+      result = { revision: row?.revision ?? null, nextEvidenceChange: Number.isFinite(validUntil) ? validUntil : null, evidence, coverage, stale, durable, marked, observed, conserved: durable - observed,
         past, currentDay, future, retainedDates: { past: retainedPast, currentDay: retainedToday, future: retainedFuture },
         unknown: observed - past - currentDay - future, next, continuation: row?.status === "partial" ? cache?.continuation ?? null : null,
         conflicts: cache?.conflicts ?? [] };
+      projection.summary = { ownerRevision, day: today, now, validUntil, value: result };
     });
     return result!;
   });
@@ -241,13 +283,34 @@ export async function readKitsuEpisodeAirDate(input: KitsuEpisodeScope, unitId: 
       WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=?
         AND r.namespace='episode' AND u.id=? AND json_extract(u.coordinate,'$.kind')='episode'`, scope.ownerId, scope.animeId, unitId);
     if (!ref) return null;
-    const row = await snapshot(db, scope);
-    const cache = payload(row);
-    const episode = cache?.episodes.find(value => value.reference.externalId === ref.external_id);
+    const { header: row, byId, observed: observedIds } = await readProjection(db, scope);
+    const episode = byId.get(ref.external_id);
     const date = episode?.airDate ?? episode?.lastKnownAirDate;
     if (!episode || !date || !row) return null;
     const stale = row.status === "stale" || !guideEvidenceCurrent(row.checked_at, now);
-    const observed = !!episode.airDate && hasFreshAirDate(episode, !!cache?.observedIds?.includes(ref.external_id), stale, now);
+    const observed = !!episode.airDate && hasFreshAirDate(episode, observedIds.has(ref.external_id), stale, now);
     return { date, status: observed ? "observed" as const : "retained" as const };
   });
+}
+
+export async function readKitsuWindowWithDb(db: ProgressWriteDb, scope: KitsuEpisodeScope, ids: readonly string[], now = Date.now()) {
+  if (!ids.length) return new Map<string, { episode: CachedEpisode; date: string | null; retained: boolean }>();
+  if (ids.length > 500) throw Error("Ventana editorial demasiado grande.");
+  const { header: row, byId: episodes, observed } = await readProjection(db, scope);
+  const links = await db.getAllAsync<{ entity_id: string; external_id: string }>(`SELECT r.entity_id,r.external_id
+    FROM granular_unit_references r JOIN granular_units u ON u.owner_id=r.owner_id AND u.id=r.entity_id
+    WHERE r.owner_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode'
+      AND json_extract(u.coordinate,'$.kind')='episode' AND u.id IN (SELECT value FROM json_each(?))`,
+    scope.ownerId, scope.animeId, JSON.stringify(ids));
+  const stale = !row || row.status === "stale" || !guideEvidenceCurrent(row.checked_at, now);
+  return new Map(links.flatMap(({ entity_id, external_id }) => {
+    const episode = episodes.get(external_id);
+    if (!episode) return [];
+    const date = (episode.airDate ?? episode.lastKnownAirDate)?.date ?? null;
+    return [[entity_id, { episode, date, retained: !!date && (!episode.airDate || !hasFreshAirDate(episode, observed.has(external_id), stale, now)) }] as const];
+  }));
+}
+
+export async function readKitsuWindow(scope: KitsuEpisodeScope, ids: readonly string[], database?: ProgressDatabase, now = Date.now()) {
+  return runSerializedStorageMutation(async () => readKitsuWindowWithDb(database ?? await initDb(), scope, ids, now));
 }

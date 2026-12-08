@@ -1,3 +1,24 @@
+## MODIFIED Requirements
+
+### Requirement: Selección múltiple cerrada
+Las marcas y desmarcas masivas MUST confirmar el conjunto exacto de IDs, revisión aplicable y exclusiones. El preset de temporada MUST limitarse a estrenados ordinarios conocidos, etiquetados como selección parcial cuando corresponda. La selección explícita puede incluir especiales y, para marcar futuros, MUST informar los episodios anunciados de forma resumida antes de la autorización. MUST revalidar conjunto, alcance, elegibilidad y versiones y obtener una sola autorización explícita. MUST ejecutar automáticamente particiones secuenciales y atómicas de hasta 500 IDs, comunicar el progreso y detenerse ante fallos o revisiones externas, informando cuántos cambios quedan aplicados y pendientes. La autorización de futuros MUST vincular ID y fecha.
+
+#### Scenario: Selección cambiada
+- **WHEN** cambia el inventario o una versión desde la confirmación
+- **THEN** se exige revisar el conjunto de nuevo y se conservan exclusivamente las particiones ya confirmadas
+
+#### Scenario: Más de 500 IDs
+- **WHEN** se seleccionan 501 IDs y falla la segunda partición automática
+- **THEN** la interfaz identifica el resultado parcial y conserva el resultado confirmado de la primera sin atribuir atomicidad a toda la selección
+
+#### Scenario: Fallo intermedio
+- **WHEN** falla una escritura en un lote de desmarcados
+- **THEN** se revierte todo el lote y no se invalidan snapshots
+
+#### Scenario: Desmarcado múltiple
+- **WHEN** se aplica un lote válido de desmarcados
+- **THEN** las selecciones marcadas se convierten en decisiones negativas durables
+
 ## ADDED Requirements
 
 ### Requirement: Seguimiento Kitsu independiente en Episodios
@@ -30,7 +51,7 @@ Los inventarios elegibles Kitsu, TMDB y manuales MUST permitir buscar episodios 
 - **THEN** se informa la ausencia de resultados locales y, por separado, la cobertura incompleta
 
 ### Requirement: Páginas locales navegables
-La vista granular MUST ofrecer anterior, siguiente y edición directa del número de página válido, con total calculado sobre el inventario local según búsqueda y filtros vigentes. MUST conservar virtualización y usar lecturas acotadas, sin cargar todo el inventario para saltar ni solicitar páginas del proveedor.
+La vista granular MUST ofrecer anterior, siguiente y edición directa del número de página válido, con total calculado sobre el inventario local según búsqueda y filtros vigentes. MUST indicar el trabajo en curso al buscar, saltar, restaurar posición, descargar o actualizar. MUST agrupar los controles de página en una barra adaptable y ocultarlos con cero o una página. El indicador MUST entrar en edición numérica explícita, con confirmación o cancelación. MUST conservar virtualización y usar lecturas acotadas, sin cargar todo el inventario para saltar ni solicitar páginas del proveedor.
 
 El ámbito Kitsu MUST ordenar por número absoluto ascendente, con episodios sin número al final y UUID como desempate. Búsqueda, ventanas y restauración MUST compartir ese orden. La búsqueda por número MUST reconocer valores fraccionarios y numeración relativa sin alterar el orden.
 
@@ -47,7 +68,7 @@ La vista MUST recordar la posición por título y ámbito y restaurarla al volve
 - **THEN** se abre la página actual de la unidad si está disponible, o la página guardada ajustada al rango
 
 ### Requirement: Marcado inclusivo hasta la unidad seleccionada
-Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar hasta aquí y resolver por orden canónico todas las unidades existentes elegibles desde el inicio del ámbito hasta la seleccionada, inclusive. MUST abarcar otras páginas, preservar los límites de fuente, temporada y grupo y dejar intactas las unidades posteriores. Antes de confirmar, MUST mostrar el ámbito, el total real de cambios, las unidades afectadas fuera de la vista y la advertencia de cobertura parcial cuando corresponda. MUST conservar fechas de unidades ya marcadas, excluir retiradas, confirmar episodios futuros y aplicar los contratos vigentes de revisión, concurrencia y atomicidad por lote. MUST NOT crear unidades ni extender el intervalo a otro ámbito.
+Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar hasta aquí y resolver por orden canónico todas las unidades existentes elegibles desde el inicio del ámbito hasta la seleccionada, inclusive. MUST abarcar otras páginas, preservar los límites de fuente, temporada y grupo y dejar intactas las unidades posteriores. Con dos extremos elegibles, MUST ofrecer Marcar rango en el ámbito compatible y ordenar ambos límites canónicamente. En Tu lista los extremos MUST pertenecer al mismo grupo. Marcar hasta aquí MUST ocultarse si el extremo ya está marcado y el intervalo carece de cambios pendientes. Antes de confirmar, MUST mostrar el ámbito, el total real de cambios, una advertencia breve de cobertura parcial cuando corresponda. MUST conservar fechas de unidades ya marcadas, excluir retiradas, confirmar episodios futuros y aplicar los contratos vigentes de revisión, concurrencia y atomicidad por lote. MUST NOT crear unidades ni extender el intervalo a otro ámbito.
 
 #### Scenario: Selección en otra página con cobertura parcial
 - **WHEN** se selecciona una unidad y se solicita marcar hasta ella en una guía parcial
@@ -58,5 +79,23 @@ Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar
 - **THEN** conserva el marcado y desmarcado explícitos, pero no puede definir un extremo de Marcar hasta aquí ni incluirse en el intervalo de otro episodio
 
 #### Scenario: Revisión obsoleta o lote fallido
-- **WHEN** cambia la revisión antes de confirmar un lote o falla su escritura
+- **WHEN** cambia la revisión antes de ejecutar una partición o falla su escritura
 - **THEN** ese lote no aplica cambios y se informa el resultado de cualquier lote confirmado previamente
+
+#### Scenario: Dos límites y episodios anunciados
+- **WHEN** se seleccionan dos extremos en orden inverso y el rango incluye episodios anunciados
+- **THEN** el marcado abarca ambos extremos y las unidades elegibles intermedias, y la barra inferior presenta un resumen acotado antes de una única autorización ligada a sus fechas
+
+### Requirement: Desmarcado de un inventario elegible
+Desmarcar todos MUST congelar marcas elegibles con IDs y revisión en la fuente, temporada o grupo actual, independientemente de búsqueda, filtro y ventana. MUST informar alcance, cantidad y retiro de fechas de consumo en una única confirmación inferior. MUST preservar cursor, unidades, marcas ajenas y navegación y excluir unidades retiradas e históricas ambiguas.
+
+#### Scenario: Desmarcado fuera de la vista
+- **WHEN** el usuario autoriza Desmarcar todos con una búsqueda activa
+- **THEN** se desmarcan también las coincidencias elegibles del mismo alcance que quedaron fuera de la búsqueda
+
+### Requirement: Composición de tarjetas granulares
+Las tarjetas MUST separar encabezado numérico, título, duración y decisión, y fecha editorial cuando corresponda. El mosaico MUST ajustarse al ancho y escala de fuente, mantener altura uniforme y ofrecer acceso al título completo y conservar la revelación explícita.
+
+#### Scenario: Título largo con metadata editorial
+- **WHEN** una tarjeta se muestra en Cuadrícula con un título largo
+- **THEN** el título tiene jerarquía secundaria y puede consultarse completo sin disparar solicitudes de imágenes

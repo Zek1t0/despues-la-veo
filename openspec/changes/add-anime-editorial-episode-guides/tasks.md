@@ -21,15 +21,15 @@ Como parte de 2.1 y 2.5, verificar conversión inequívoca, conservación histó
 
 ## 3. S3 — Integración funcional
 
-- [ ] 3.1 Conectar ficha y Episodios con Tu lista y Guía Kitsu, conservando Lista, Cuadrícula, filtros y navegación TMDB. Verificar recuentos separados y ausencia de selector sintético.
-- [ ] 3.2 Incorporar acciones de descarga, continuación y actualización y sus estados accesibles. Probar progreso de descarga separado del consumo, error recuperable, cobertura parcial y desconocida, y fecha de consulta offline.
-- [ ] 3.3 Mostrar fechas y procedencia. Verificar doce declarados con ocho fechas pasadas y cuatro futuras, próxima fecha prevista, casos sin fecha, día civil de hoy y ausencia de porcentajes no acreditados o afirmaciones de streaming.
-- [ ] 3.4 Reutilizar tarjetas, menús, selección y barra contextual. Probar marcado y desmarcado de episodios con y sin número, exclusión de los sin número en intervalos Kitsu, fechas de consumo, confirmación de futuros, selección invalidada por revisión y preservación del cursor.
-- [ ] 3.5 Integrar revelación de sinopsis y arte sujeto al permiso, con placeholders y filtros sensibles. Confirmar cero solicitudes de thumbnail antes de revelar o con gate bloqueado.
-- [ ] 3.6 Integrar búsqueda, anterior, siguiente y edición del número con controles actuales. Probar total filtrado, consulta sin coincidencias en guía parcial, saltos inválidos y ausencia de solicitudes remotas al navegar.
-- [ ] 3.7 Restaurar navegación al volver y reiniciar en Lista y Cuadrícula. Probar ancla que cambia de página, fallback ajustado y cursor personal intacto.
-- [ ] 3.8 Integrar Marcar hasta aquí en la barra contextual para una selección elegible. Probar vista previa con alcance, total real, filas ocultas, cobertura parcial, futuros y confirmación de lotes.
-- [ ] 3.9 Cerrar checkpoint S3 con revisión funcional sobre datos descartables en Web y Android de desarrollo. Verificar el flujo integrado y registrar por separado simulación, fixture y dispositivo real.
+- [x] 3.1 Conectar ficha y Episodios con Tu lista y Guía Kitsu, conservando Lista, Cuadrícula, filtros y navegación TMDB. Verificar recuentos separados y ausencia de selector sintético.
+- [x] 3.2 Incorporar acciones de descarga, continuación y actualización y sus indicadores accesibles de descarga inicial y actualización. Probar progreso de descarga separado del consumo, error recuperable, cobertura parcial y desconocida, y fecha de consulta offline.
+- [x] 3.3 Mostrar fechas y procedencia. Verificar doce declarados con ocho fechas pasadas y cuatro futuras, próxima fecha prevista, casos sin fecha, día civil de hoy y ausencia de porcentajes no acreditados o afirmaciones de streaming.
+- [x] 3.4 Reutilizar tarjetas, menús, selección y barra contextual. Probar marcado y desmarcado de episodios con y sin número, exclusión de los sin número en intervalos Kitsu, fechas de consumo, confirmación de futuros, selección invalidada por revisión y preservación del cursor. R08: separar número, título, duración, marca y fecha; verificar mosaico adaptable de altura uniforme y acceso al título completo fuera de la tarjeta.
+- [x] 3.5 Integrar revelación de sinopsis y arte sujeto al permiso, con placeholders y filtros sensibles. Confirmar cero solicitudes de thumbnail antes de revelar o con gate bloqueado.
+- [x] 3.6 Integrar búsqueda, anterior, siguiente y edición del número con controles actuales. Probar total filtrado, consulta sin coincidencias en guía parcial, R05, edición reversible y agrupada, página única, actividad durante búsqueda, salto y restauración, saltos inválidos y ausencia de solicitudes remotas al navegar.
+- [x] 3.7 Restaurar navegación al volver y reiniciar en Lista y Cuadrícula. Probar ancla que cambia de página, fallback ajustado y cursor personal intacto.
+- [x] 3.8 Integrar Marcar hasta aquí en la barra contextual para un extremo elegible y Marcar rango para dos extremos compatibles. Probar orden inclusivo, confirmación compacta con más de mil futuros, autorización única, ejecución automática y resultado parcial. R06–R07: aplicar también al marcado y desmarcado masivos y a Desmarcar todos por fuente, temporada o grupo.
+- [x] 3.9 Cerrar checkpoint S3 con revisión funcional sobre datos descartables en Web y Android de desarrollo. Verificar el flujo integrado y registrar por separado simulación, fixture y dispositivo real.
 
 ## 4. S4 — Regresión y aceptación
 

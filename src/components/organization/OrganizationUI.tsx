@@ -82,10 +82,10 @@ export function OrganizationButton({ label, accessibilityLabel, onPress, disable
     {icon && stretch && <Ionicons name={icon} size={iconSize} color={color} accessible={false} />}
   </Pressable>;
 }
-export function OrganizationInput({ label, error, style, ...props }: TextInputProps & { label: string; error?: string }) {
+export function OrganizationInput({ label, error, style, hideLabel, ...props }: TextInputProps & { label: string; error?: string; hideLabel?: boolean }) {
   const { theme } = useAppTheme();
   const [focused, setFocused] = useState(false);
-  return <View style={{ gap: space.xs }}><OrganizationText>{label}</OrganizationText><TextInput {...props}
+  return <View style={{ gap: space.xs }}>{!hideLabel && <OrganizationText>{label}</OrganizationText>}<TextInput {...props}
     accessibilityLabel={label} accessibilityHint={error ?? props.accessibilityHint}
     onFocus={event => { setFocused(true); props.onFocus?.(event); }} onBlur={event => { setFocused(false); props.onBlur?.(event); }}
     placeholderTextColor={theme.global.textSecondary}

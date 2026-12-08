@@ -13,16 +13,20 @@ import { OrganizationButton, OrganizationText } from "../../components/organizat
 import { mediaReviewEnabled } from "./mode";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 
+import { prepareKitsuGranularFixture, kitsuScenarios, kitsuTestAnime, kitsuTestSource, kitsuFixtureSize, type KitsuScenario } from "./kitsuGranularFixture";
+
 export default function GranularReview({ onExit, requestedSize }: { onExit?: () => void; requestedSize?: number }) {
   const query=new URLSearchParams(Platform.OS!=="web"||typeof window==="undefined"?"":window.location.search);
   const size=[12,100,1000,5000].find(n=>n===(requestedSize??Number(query.get("size"))))??12;
   const manga=query.get("kind")==="manga";
+  const [kitsu,setKitsu]=useState<KitsuScenario|undefined>(()=>kitsuScenarios.find(scenario=>scenario===query.get("kitsu")));
   const [show,setShow]=useState<{source:string;season:number}|null>(null);
   const {setScheme,effectiveScheme,theme}=useAppTheme();
-  const [fixture,setFixture]=useState<{db:SQLite.SQLiteDatabase;item:SavedTitleWithProviderReferences}|null>(null);
+  const [fixture,setFixture]=useState<{db:SQLite.SQLiteDatabase;item:SavedTitleWithProviderReferences;kitsu?:Awaited<ReturnType<typeof prepareKitsuGranularFixture>>}|null>(null);
   const [failure,setFailure]=useState<string|null>(null);
   useEffect(()=>{
     if(!mediaReviewEnabled())return;
+    setFixture(null);setFailure(null);
     let active=true;
     let database:SQLite.SQLiteDatabase|undefined;
     void (async()=>{
@@ -33,7 +37,8 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
       await db.withTransactionAsync(async()=>{
         await db.runAsync("DELETE FROM saved_titles WHERE id='TEST-S3'");
         await db.runAsync(`INSERT INTO saved_titles(id,medium,content_family,primary_format,title,status,tags_json,created_at,updated_at)
-          VALUES('TEST-S3',?,?,?,?, 'watching','[]',1,1)`,manga?"comic":"audiovisual",manga?"manga":null,manga?"webtoon":"tv",manga?"TEST · Capítulos de papel":"TEST · Temporadas de papel");
+          VALUES('TEST-S3',?,?,?,?, 'watching','[]',1,1)`,kitsu?"audiovisual":manga?"comic":"audiovisual",kitsu?"anime":manga?"manga":null,kitsu?"tv":manga?"webtoon":"tv",kitsu?"TEST · Guía editorial Kitsu":manga?"TEST · Capítulos de papel":"TEST · Temporadas de papel");
+        if(kitsu)await db.runAsync("INSERT INTO media_provider_references VALUES('kitsu','anime',?,'TEST-S3')",kitsuTestAnime);
         if(!manga)await db.runAsync("INSERT INTO media_provider_references VALUES('tmdb','tv','1234','TEST-S3')");
         await db.runAsync(`WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n+1 FROM seq WHERE n<?)
           INSERT INTO granular_units
@@ -47,6 +52,7 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
         if(count?.total!==size)throw Error(`Se solicitaron ${size} unidades y se inicializaron ${count?.total??0}.`);
         await backfillMetadataBaselinesWithDb(db);
       });
+      const editorial=kitsu?await prepareKitsuGranularFixture(db,kitsu,query.get("stress")==="1"):undefined;
       const item=await getSavedTitleWithReferencesByIdWithDb(db,"TEST-S3");
       if(item) await setPersonalProgress({itemId:item.id,expected:null,expectedClassification:item,position:manga?{mode:"chapter",chapter:"12.5"}:{mode:"season-episode",season:3,episode:10}},db);
       if(item&&active){
@@ -61,11 +67,11 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
           const value=Reflect.get(target,key);
           return typeof value==="function"?value.bind(target):value;
         }}):db;
-        setFixture({db:source,item});
+        setFixture({db:source,item,kitsu:editorial});
       }
     })().catch(error=>{if(active)setFailure(error instanceof Error?error.message:"Error TEST");});
     return ()=>{active=false;if(database)void database.closeAsync();};
-  },[size,manga]);
+  },[size,manga,kitsu]);
   if(!fixture)return <OrganizationText>{failure?`Falló SQLite TEST. ${failure}`:"Cargando SQLite TEST…"}</OrganizationText>;
   const {db,item}=fixture;
   const fixtureGuide={validatedContract:query.get("contract")!=="partial",fetch:async (path:string)=>{
@@ -77,18 +83,24 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
     }))};
   }};
   if(show)return <View style={{flex:1}}>
-    {onExit && <OrganizationButton label="Volver a ficha TEST" onPress={()=>setShow(null)}/>}
-    <OrganizationText muted>Corpus TEST · {size.toLocaleString("es-AR")} unidades</OrganizationText>
-    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide}
-      fixtureArtwork={require("./artwork/estacion.png")}/>
+    {(onExit||kitsu) && <OrganizationButton label="Volver a ficha TEST" onPress={()=>setShow(null)}/>}
+    <OrganizationText muted>Corpus TEST · {(kitsu?kitsuFixtureSize(kitsu):size).toLocaleString("es-AR")} unidades</OrganizationText>
+    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide} fixtureKitsu={fixture.kitsu}
+      fixtureArtwork={query.get("art")==="closed"?undefined:require("./artwork/estacion.png")}/>
   </View>;
   return <ScrollView style={{flex:1,backgroundColor:theme.global.background}}><View style={{maxWidth:700,width:"100%",alignSelf:"center",padding:16,gap:16}}>
     {onExit && <OrganizationButton label="Salir de seguimiento TEST" onPress={onExit}/>}
     <OrganizationText heading prominent>{item.title}</OrganizationText>
-    <OrganizationText muted>Corpus TEST · {size.toLocaleString("es-AR")} unidades</OrganizationText>
+    <OrganizationText muted>Corpus TEST · {(kitsu?kitsuFixtureSize(kitsu):size).toLocaleString("es-AR")} unidades</OrganizationText>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><OrganizationButton label="Tema claro TEST" onPress={()=>void setScheme("light")}/><OrganizationButton label="Tema oscuro TEST" onPress={()=>void setScheme("dark")}/></View>
     <OrganizationText muted>Tema TEST: {effectiveScheme==="light"?"claro":"oscuro"}</OrganizationText>
     <GranularPreview database={db} item={item} onOpen={(source,season)=>setShow({source,season})}/>
+    {kitsu&&<OrganizationButton label="Abrir guía Kitsu TEST" onPress={()=>setShow({source:kitsuTestSource,season:0})}/>}
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
+      {kitsuScenarios.map((scenario,index)=><OrganizationButton key={scenario} selected={kitsu===scenario}
+        label={["Kitsu · 12","Kitsu · Parcial","Kitsu · Conservada","Kitsu · Vencida","Kitsu · Conflicto","Kitsu · 5.000","Kitsu · 1.020 con fallo"][index]}
+        onPress={()=>setKitsu(scenario)}/>)}
+    </View>
     <OrganizationButton label="Abrir lista TEST" onPress={()=>setShow({source:"manual",season:0})}/>
   </View></ScrollView>;
 }
