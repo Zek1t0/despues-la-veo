@@ -68,7 +68,7 @@ La vista MUST recordar la posición por título y ámbito y restaurarla al volve
 - **THEN** se abre la página actual de la unidad si está disponible, o la página guardada ajustada al rango
 
 ### Requirement: Marcado inclusivo hasta la unidad seleccionada
-Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar hasta aquí y resolver por orden canónico todas las unidades existentes elegibles desde el inicio del ámbito hasta la seleccionada, inclusive. MUST abarcar otras páginas, preservar los límites de fuente, temporada y grupo y dejar intactas las unidades posteriores. Con dos extremos elegibles, MUST ofrecer Marcar rango en el ámbito compatible y ordenar ambos límites canónicamente. En Tu lista los extremos MUST pertenecer al mismo grupo. Marcar hasta aquí MUST ocultarse si el extremo ya está marcado y el intervalo carece de cambios pendientes. Antes de confirmar, MUST mostrar el ámbito, el total real de cambios, una advertencia breve de cobertura parcial cuando corresponda. MUST conservar fechas de unidades ya marcadas, excluir retiradas, confirmar episodios futuros y aplicar los contratos vigentes de revisión, concurrencia y atomicidad por lote. MUST NOT crear unidades ni extender el intervalo a otro ámbito.
+Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar hasta aquí y resolver por orden canónico todas las unidades existentes elegibles desde el inicio del ámbito hasta la seleccionada, inclusive. MUST abarcar otras páginas, preservar los límites de fuente, temporada y grupo y dejar intactas las unidades posteriores. Con dos extremos elegibles, MUST ofrecer Seleccionar rango en el ámbito compatible, ordenar ambos límites canónicamente y ampliar exclusivamente la selección provisional, incluso con límites en páginas distintas. Marcar, desmarcar, editar fechas y limpiar son acciones posteriores. No se ofrece confirmar marcado con cero cambios. En Tu lista los extremos MUST pertenecer al mismo grupo. Marcar hasta aquí MUST ocultarse si el extremo ya está marcado y el intervalo carece de cambios pendientes. Antes de confirmar, MUST mostrar el ámbito, el total real de cambios, una advertencia breve de cobertura parcial cuando corresponda. MUST conservar fechas de unidades ya marcadas, excluir retiradas, confirmar episodios futuros y aplicar los contratos vigentes de revisión, concurrencia y atomicidad por lote. MUST NOT crear unidades ni extender el intervalo a otro ámbito.
 
 #### Scenario: Selección en otra página con cobertura parcial
 - **WHEN** se selecciona una unidad y se solicita marcar hasta ella en una guía parcial
@@ -84,7 +84,7 @@ Con exactamente una unidad elegible seleccionada, el sistema MUST ofrecer Marcar
 
 #### Scenario: Dos límites y episodios anunciados
 - **WHEN** se seleccionan dos extremos en orden inverso y el rango incluye episodios anunciados
-- **THEN** el marcado abarca ambos extremos y las unidades elegibles intermedias, y la barra inferior presenta un resumen acotado antes de una única autorización ligada a sus fechas
+- **THEN** la selección provisional abarca ambos extremos y las unidades elegibles intermedias y deja intacto el progreso; si luego se pide marcar, la barra inferior resume los cambios y las fechas futuras antes de una única autorización
 
 ### Requirement: Desmarcado de un inventario elegible
 Desmarcar todos MUST congelar marcas elegibles con IDs y revisión en la fuente, temporada o grupo actual, independientemente de búsqueda, filtro y ventana. MUST informar alcance, cantidad y retiro de fechas de consumo en una única confirmación inferior. MUST preservar cursor, unidades, marcas ajenas y navegación y excluir unidades retiradas e históricas ambiguas.
@@ -92,6 +92,13 @@ Desmarcar todos MUST congelar marcas elegibles con IDs y revisión en la fuente,
 #### Scenario: Desmarcado fuera de la vista
 - **WHEN** el usuario autoriza Desmarcar todos con una búsqueda activa
 - **THEN** se desmarcan también las coincidencias elegibles del mismo alcance que quedaron fuera de la búsqueda
+
+### Requirement: Composición de Episodios según V4
+La pantalla MUST adoptar la composición responsive de V4 con resumen completo, cursor independiente, detalles expandibles, controles de guía y seguimiento. La ficha MUST ofrecer una variante compacta con información esencial y acceso a Episodios o Capítulos. MUST distinguir recuentos por fuente, marcar claramente los avances sobre unidades conocidas y reservar la finalización para denominadores acreditados. El inventario MUST desplazarse en una región interna adaptativa, con búsqueda y paginación accesibles y continuidad del foco y posición. Las acciones MUST respetar áreas seguras y teclado.
+
+#### Scenario: Operación sin salto de posición
+- **WHEN** se marca una unidad, se cambia la selección o se actualiza una guía visible
+- **THEN** se conserva el ancla y el foco mientras la unidad siga disponible, o se usa una alternativa válida, y se anuncia el resultado
 
 ### Requirement: Composición de tarjetas granulares
 Las tarjetas MUST separar encabezado numérico, título, duración y decisión, y fecha editorial cuando corresponda. El mosaico MUST ajustarse al ancho y escala de fuente, mantener altura uniforme y ofrecer acceso al título completo y conservar la revelación explícita.

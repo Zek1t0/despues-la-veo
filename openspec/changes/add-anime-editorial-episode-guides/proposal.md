@@ -11,6 +11,7 @@ El seguimiento granular de anime depende de listas manuales aunque Kitsu ya ofre
 - Mantener SQLite v10 como objetivo. Exportar Backup v12 con ramas histórica y editorial e importar todas las versiones históricas admitidas, incluida v11, sin descartar registros restaurables por incompatibilidad de representación.
 - Facilitar inventarios extensos de Kitsu, TMDB y Tu lista con búsqueda local de episodios y capítulos, salto de página, restauración de navegación y las acciones Marcar hasta aquí y Marcar rango.
 - Compactar búsqueda, paginación y confirmaciones de Episodios, dar feedback de carga y mantener una altura uniforme en el mosaico. Autorizar una vez las operaciones masivas, incluido Desmarcar todos por ámbito, y ejecutar particiones internas atómicas.
+- Adoptar V4 aprobado como referencia obligatoria para Episodios y para la variante compacta del resumen en la ficha. Incorporar desplazamiento independiente, selección provisional por rango y descarga continua acotada, con optimizaciones locales condicionadas por mediciones.
 - Dejar fuera del alcance la acreditación automática, retiro automático, asociación entre listas, relaciones entre obras, predicciones, calendarios, notificaciones y cambios automáticos de estado personal.
 
 ## Capabilities

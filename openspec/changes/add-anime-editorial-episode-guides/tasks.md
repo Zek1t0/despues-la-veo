@@ -33,9 +33,36 @@ Como parte de 2.1 y 2.5, verificar conversión inequívoca, conservación histó
 
 ## 4. S4 — Regresión y aceptación
 
+Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 se completan sobre V4 con la evidencia adicional de A–C; 4.6 requiere sus checkpoints y aceptación integrada.
+
 - [x] 4.1 Ejecutar `npx tsc --noEmit`, validación estricta OpenSpec y suites de granular, metadata, sensibilidad, identidad y backup. Registrar round-trip v12, importación histórica incluida v11, conflictos de identidad, reimportación, invalidación afectada, conservación de snapshots y regresión TMDB. Reproducir el rechazo v12 en el lector del boundary anterior y documentar la frontera de restauración.
 - [x] 4.2 Revalidar el corpus de Kitsu mediante GET públicos acotados. Registrar fecha, host, rutas reproducibles, conteos, discrepancias y casos que queden sin evidencia. Distinguir HTTP de plataforma y fixtures.
 - [ ] 4.3 Verificar Web en navegador real y Android en dispositivo físico con bibliotecas descartables. Probar descarga, continuación, reintento, sesión offline, lista extensa, vista estrecha, texto ampliado, teclado y TalkBack según plataforma.
 - [ ] 4.4 Verificar builds de producción Web y Android con gate cerrado y TEST determinista sin solicitudes episódicas o de arte externas. Documentar evidencia y permisos de uso, retención y arte por separado de la aceptación técnica.
 - [x] 4.5 Ejecutar la matriz N1–N4 en inventarios Kitsu, TMDB y manuales de hasta 5.000 unidades. Verificar fracciones, repetidos, numeración relativa y ausente, búsqueda, filtros, ventanas, saltos, reinicio offline, cero tráfico editorial al navegar, marcado explícito y masivo, cobertura parcial, concurrencia, fechas intactas y exclusión del intervalo por ámbito, orden o ausencia de número.
-- [ ] 4.6 Cerrar checkpoint S4 con resultados reproducibles por modalidad, pendientes registrados, revisión externa y aceptación del usuario. Mantener abiertas las comprobaciones pendientes hasta contar con evidencia nueva.
+- [ ] 4.6 Cerrar aceptación final de S4 tras los checkpoints A, B y C con resultados reproducibles por modalidad, pendientes registrados, revisión externa y aceptación del usuario. Mantener abiertas las comprobaciones pendientes hasta contar con evidencia nueva.
+
+
+## A · Adaptación visual V4
+
+- [ ] A.1 Crear las variantes completa y compacta del resumen y conectar datos y acciones reales. Verificar alcance por fuente, próxima emisión, detalles, cursor, enlace de ficha y ausencia de porcentajes no acreditados.
+- [ ] A.2 Adaptar encabezado, herramientas, Lista, Mosaico, paginador, barra contextual, confirmaciones y resultados. Comparar las cuatro capturas y verificar temas, densidad, controles reales preservados y revelación explícita.
+- [ ] A.3 Revisar visualmente V4 en Web y Android con viewport estrecho, tablet, escritorio y texto ampliado. Verificar títulos largos y metadata ausente y obtener aprobación visual del usuario.
+- [ ] A.4 Registrar diff, evidencia nueva por plataforma y checkpoint A tras aprobar la revisión.
+
+## B · Interacción, desplazamiento y áreas seguras
+
+- [ ] B.1 Probar el contenedor interno virtualizado y su arbitraje de gestos. Verificar altura adaptativa, búsqueda y paginación accesibles y ancla, offset y foco estables entre Lista/Mosaico, mutaciones, descargas y restauración.
+- [ ] B.2 Implementar Seleccionar rango provisional entre páginas. Verificar extremos invertidos y marcados, grupos, cancelación, revisión obsoleta, cero escrituras y marcado, desmarcado o fechas posteriores con confirmación única; conservar Marcar hasta aquí.
+- [ ] B.3 Ajustar insets y teclado en las rutas reales y en MediaReview. Validar Android físico con gestos, tres botones, TalkBack y Volver, y foco y teclado en Web.
+- [ ] B.4 Revisar regresiones de ámbitos, fechas, sensibilidad, marcas, cursor y Backup v12; repetir 3.200 marcas con 1.200 anunciadas y fallo de segundo lote.
+- [ ] B.5 Registrar resultados de interacción y checkpoint B tras revisión externa y aceptación de plataforma.
+
+## C · Descarga continua y rendimiento
+
+- [ ] C.1 Instrumentar y repetir trazas frío/caliente de 12, 500 y 5.000 filas con metadata, por operación, cola, SQL, caché y render. Registrar Chrome y Android físico separados de HTTP real, fixture y Node SQLite.
+- [ ] C.2 Implementar orquestación acotada por autorización sobre bloques de hasta cinco GET. Verificar presupuesto total, reloj, 429/Retry-After, revisión, continuidad, cancelación, reanudación, vigencia, fallos y gate cerrado.
+- [ ] C.3 Aplicar cambios locales respaldados por EXPLAIN y trazas. Medir antes/después; verificar resultados idénticos, revisiones, invalidación, fechas, escrituras parciales y ventanas de 40 filas.
+- [ ] C.4 Ejecutar matriz integrada de descarga simulada y real y regresión de navegación y mutaciones en Web y Android físico, con datos descartables. Registrar métricas orientativas sin umbral universal.
+- [ ] C.5 Revisar artefactos de producción, gates cerrados, no tráfico editorial en TEST, integridad v10/v12 e importación v1–v11. Registrar limitaciones y permisos por separado.
+- [ ] C.6 Registrar checkpoint C, diff, mediciones reproducibles y aceptación externa antes de la revisión integrada de 4.6.
