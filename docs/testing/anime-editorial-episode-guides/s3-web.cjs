@@ -2,7 +2,9 @@ const assert=require('node:assert/strict'), fs=require('node:fs'), os=require('n
 const {spawn,execFileSync}=require('node:child_process');
 const chrome=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const out=path.resolve(process.env.EDITORIAL_EVIDENCE_DIR||'.expo/anime-editorial-s3-evidence');
-const routerTest=process.env.S3_ROUTER_TEST==='1';
+const liveTest=process.env.S4_LIVE_TEST==='1';
+const productionWeb=process.env.S4_WEB_EXPORT;
+const routerTest=!!productionWeb||liveTest||process.env.S3_ROUTER_TEST==='1';
 const port=Number(process.env.S3_METRO_PORT||(routerTest?8237:8236));
 const children=[], logs=[];
 let ws;
@@ -19,11 +21,27 @@ function start(file,args,env){
 }
 (async()=>{
  fs.mkdirSync(out,{recursive:true});
+ if(productionWeb){
+  const script=String.raw`
+    const http=require("node:http"),fs=require("node:fs"),path=require("node:path");
+    const root=path.resolve(process.argv[1]);
+    const types={".html":"text/html",".js":"application/javascript",".css":"text/css",".wasm":"application/wasm",".json":"application/json",".png":"image/png",".ttf":"font/ttf"};
+    http.createServer((req,res)=>{
+      const file=path.resolve(root,"."+new URL(req.url,"http://localhost").pathname);
+      if(file!==root&&!file.startsWith(root+path.sep)){res.writeHead(404);res.end();return;}
+      const target=fs.existsSync(file)&&fs.statSync(file).isFile()?file:path.join(root,"index.html");
+      res.writeHead(200,{"Content-Type":types[path.extname(target)]||"application/octet-stream",
+        "Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Embedder-Policy":"require-corp"});
+      fs.createReadStream(target).pipe(res);
+    }).listen(Number(process.argv[2]));
+  `;
+  start(process.execPath,["-e",script,productionWeb,String(port)],process.env);
+ }else
  start(process.execPath,[require.resolve('expo/bin/cli'),'start','--web','--localhost','--port',String(port)],{
   ...process.env,EXPO_PUBLIC_MEDIA_REVIEW:routerTest?'0':'1',EXPO_NO_DOTENV:'1',EXPO_OFFLINE:'1',CI:'1'});
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'TEST-S3-chrome-'));
  start(chrome,['--headless=new','--no-first-run','--disable-gpu','--disable-background-networking','--disable-breakpad','--disable-crash-reporter',
-  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+  ...(liveTest?[]:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']),
   '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],process.env);
  const debug=await wait(()=>fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').match(/^\d+/)[0],'puerto Chrome');
  const page=await wait(async()=> (await (await fetch('http://127.0.0.1:'+debug+'/json/list',{signal:AbortSignal.timeout(2500)})).json()).find(p=>p.type==='page'),'Chrome CDP');
@@ -32,7 +50,8 @@ function start(file,args,env){
  await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
  let serial=0;
  const pending=new Map();
- const duplicateKeys=[], external=[], thumbnailRequests=[];
+ const duplicateKeys=[], external=[], thumbnailRequests=[], liveRequests=[];
+ const liveNetwork=new Map();
  ws.addEventListener('message',event=>{
   const response=JSON.parse(event.data),done=pending.get(response.id);
   if(done){pending.delete(response.id);done(response);}
@@ -40,6 +59,25 @@ function start(file,args,env){
     thumbnailRequests.push(response.params.request.url);
   if(response.method==="Network.requestWillBeSent" && /^https?:/.test(response.params.request.url) &&
      !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?\//.test(response.params.request.url)) external.push(response.params.request.url);
+  if(liveTest&&response.method==="Fetch.requestPaused"){
+   const {requestId,request}=response.params;
+   const allowed=request.method==="GET" && /^https:\/\/kitsu\.io\/api\/edge\/anime\/11(?:\/episodes)?(?:\?|$)/.test(request.url);
+   if(allowed){
+    liveRequests.push(request.url);
+    fs.writeFileSync(path.join(out,"web-live-requests.json"),JSON.stringify(liveRequests,null,2));
+   }
+   void cdp(allowed?"Fetch.continueRequest":"Fetch.failRequest",allowed?{requestId}:{requestId,errorReason:"BlockedByClient"});
+  }
+  if(liveTest){
+   const event=response.params??{};
+   if(response.method==="Network.requestWillBeSent"&&event.request.url.startsWith("https://kitsu.io/")){
+    liveNetwork.set(event.requestId,{method:event.request.method,url:event.request.url});
+   }
+   const entry=liveNetwork.get(event.requestId);
+   if(entry&&response.method==="Network.responseReceived")entry.status=event.response.status;
+   if(entry&&response.method==="Network.loadingFailed"){entry.error=event.errorText;entry.cors=event.corsErrorStatus;}
+   if(entry)fs.writeFileSync(path.join(out,"web-live-network.json"),JSON.stringify([...liveNetwork.values()],null,2));
+  }
   if(response.method==='Runtime.consoleAPICalled'){
    const message=response.params.args.map(arg=>arg.value??'').join(' ');
    if(/same key|unique .?key.? prop/i.test(message))duplicateKeys.push(message);
@@ -74,8 +112,12 @@ function start(file,args,env){
  const capture=async name=>fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await cdp("Page.enable");
  await cdp("Network.enable");
+ if(liveTest)await cdp("Fetch.enable",{patterns:[{urlPattern:"https://*"}]});
  const base = "http://localhost:"+port;
  const open = async scenario => {
+   // Let the prior document release its OPFS access handles before opening another fixture.
+   await cdp("Page.navigate",{url:"about:blank"});
+   await wait(()=>evaluate('location.href==="about:blank"'),"cierre de la sesión anterior");
    await cdp("Page.navigate",{url:base+"/dev/granular-review?kitsu="+scenario});
    await click("Abrir guía Kitsu TEST");
  };
@@ -90,11 +132,19 @@ function start(file,args,env){
  };
  await size(390,1000);
  if(routerTest){
-  const backupFile=path.resolve(".expo/anime-editorial-s3-sensitive.json");
-  execFileSync(process.execPath,[path.join(__dirname,"s3-repositories.cjs"),backupFile]);
+  const backupFile=path.join(out,liveTest?"live-disposable-backup.json":"sensitive-disposable-backup.json");
+  if(!liveTest||!fs.existsSync(backupFile))execFileSync(process.execPath,[path.join(__dirname,"s3-repositories.cjs"),backupFile]);
+  let backup=fs.readFileSync(backupFile,"utf8");
+  if(liveTest){
+   const fixture=JSON.parse(backup.replaceAll('"5678"','"11"'));
+   fixture.granular={enabled:[],groups:[],units:[],decisions:[]};
+   fixture.activity=[];
+   backup=JSON.stringify(fixture);
+  }else{
   await cdp("Page.navigate",{url:base+"/settings/sensitive-content"});
   await click("Ocultar contenido marcado como sensible");
   await wait(()=>evaluate("document.querySelector('[role=switch]')?.checked === true && !document.querySelector('[role=switch]').disabled"),"preferencia sensible guardada");
+  }
   await cdp("Page.navigate",{url:base+"/ajustes"});
   await has("Importar biblioteca");
   await evaluate(`(() => {
@@ -102,7 +152,7 @@ function start(file,args,env){
     HTMLInputElement.prototype.click=function(){
       if(this.type!=="file")return nativeClick.call(this);
       const transfer=new DataTransfer();
-      transfer.items.add(new File([${JSON.stringify(fs.readFileSync(backupFile,"utf8"))}],"TEST-v12.json",{type:"application/json"}));
+      transfer.items.add(new File([${JSON.stringify(backup)}],"TEST-v12.json",{type:"application/json"}));
       this.files=transfer.files;
       return this.dispatchEvent(new Event("change",{bubbles:true}));
     };
@@ -110,6 +160,63 @@ function start(file,args,env){
   })()`);
   await click("Importar biblioteca");
   await has("Insertados: 1");
+  if(liveTest){
+   const route=base+"/title/TEST-S3/units?source=kitsu:11";
+   await cdp("Page.navigate",{url:route});
+   await has("Cobertura desconocida");
+   assert.equal(liveRequests.length,0);
+   const results={modality:"Chrome Web headless, Kitsu HTTPS",viewport:[390,1000]};
+   async function action(label,finish){
+    const before=liveRequests.length,start=performance.now();
+    await click(label);
+    const observed=await wait(async()=>{
+     const output=await body();
+     return output.includes(finish)&&!/(Descargando guía|Continuando descarga|Actualizando guía)…/.test(output)?"ok":output.includes("No se pudo conectar con Kitsu")?"network-error":null;
+    },finish);
+    if(observed!=="ok"){
+     await capture("kitsu-web-error");
+     throw Error("El navegador no pudo conectar con Kitsu. Ver web-live-network.json.");
+    }
+    const requests=liveRequests.slice(before);
+    assert.ok(requests.length>0&&requests.length<=5);
+    return {ms:Math.round(performance.now()-start),requests};
+   }
+   results.download=await action("Descargar guía","80 obtenidos");
+   results.continuation=await action("Continuar descarga","140 obtenidos");
+   results.refresh=await action("Actualizar guía","80 obtenidos");
+   await has("Página 1 de 4");
+   await cdp("Network.emulateNetworkConditions",{offline:false,latency:1500,downloadThroughput:-1,uploadThroughput:-1});
+   await click("Actualizar guía");
+   await click("Cancelar descarga");
+   await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+   await has("140 episodios conocidos");
+   await cdp("Network.setBlockedURLs",{urls:["https://kitsu.io/*"]});
+   await click("Actualizar guía");
+   await has("No se pudo conectar con Kitsu");
+   await has("140 episodios conocidos");
+   await cdp("Network.setBlockedURLs",{urls:[]});
+   results.retry=await action("Reintentar","80 obtenidos");
+   await wait(async()=>!(await body()).includes("Actualizando guía…"),"reintento finalizado");
+   const navigationCount=liveRequests.length;
+   let start=performance.now();
+   await click("Siguiente");
+   await has("Página 2 de 4");
+   results.jumpMs=Math.round(performance.now()-start);
+   start=performance.now();
+   await fill("Buscar unidades","4");
+   await wait(async()=>!(await body()).includes("Buscando episodios") && (await body()).includes("Ep. 4"),"resultado de búsqueda local");
+   results.searchMs=Math.round(performance.now()-start);
+   assert.equal(liveRequests.length,navigationCount);
+   await cdp("Network.setBlockedURLs",{urls:["https://kitsu.io/*"]});
+   await cdp("Page.navigate",{url:route});
+   await has("140 episodios conocidos");
+   await has("Página 2 de 4");
+   assert.equal(liveRequests.length,navigationCount);
+   await capture("kitsu-real-web-offline");
+   fs.writeFileSync(path.join(out,"web-live.json"),JSON.stringify(results,null,2));
+   console.log("PASS Web live: explicit Kitsu download/continue/refresh and offline navigation.");
+   return;
+  }
   await cdp("Page.navigate",{url:base+"/title/TEST-S3/units?source=kitsu:5678"});
   await has("Contenido oculto");
   assert.ok(!(await body()).includes("Guía Kitsu"));
@@ -117,6 +224,11 @@ function start(file,args,env){
   await click("Ver contenido");
   await has("Guía Kitsu");
   await has("Cobertura desconocida");
+  if(productionWeb){
+   await has("9 episodios conocidos");
+   if((await body()).includes("Descargar guía"))throw Error("Gate de producción abierto.");
+   await capture("kitsu-produccion-web");
+  }
   assert.deepEqual(external,[]);
   console.log("PASS ruta real de Episodios: preferencia sensible y revelación deliberada, restauración v12, cero red externa.");
   return;
