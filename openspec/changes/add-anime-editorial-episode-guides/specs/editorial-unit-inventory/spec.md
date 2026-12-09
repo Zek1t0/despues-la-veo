@@ -24,7 +24,7 @@ El sistema MUST conservar un descriptor editorial explícito, separado del curso
 - **AND** MUST permitir incorporar otros episodios válidos con cobertura conservadora
 
 ### Requirement: Descarga Kitsu acotada y reanudable
-El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registros, dentro de bloques de hasta cinco GET, por autorización explícita, deduplicar por alcance y validar host, ruta, identidad, avance y coherencia entre páginas. MUST revalidar la continuación ante cambios y separar el progreso de descarga del de consumo. Un bloque válido MUST poder incorporarse como parcial sin duplicar IDs. Un ciclo, identidades repetidas o contradictorias, cambio de ámbito, cancelación, timeout, 429 o fallo intermedio MUST conservar el último inventario consistente, con reintento explícito cuando corresponda.
+El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registros, dentro de bloques de hasta cinco GET autorizados explícitamente por el usuario, deduplicar por alcance y validar host, ruta, identidad, avance y coherencia entre páginas. MUST revalidar la continuación ante cambios y separar el progreso de descarga del de consumo. Un bloque válido MUST poder incorporarse como parcial sin duplicar IDs. Un ciclo, identidades repetidas o contradictorias, cambio de ámbito, cancelación, timeout, 429 o fallo intermedio MUST conservar el último inventario consistente, con reintento explícito cuando corresponda.
 
 #### Scenario: Presupuesto agotado con páginas pendientes
 - **WHEN** se valida el bloque y quedan páginas por consultar
@@ -36,11 +36,11 @@ El sistema MUST consultar páginas secuenciales y espaciadas de hasta 20 registr
 
 #### Scenario: Descarga continua con límite o interrupción
 - **WHEN** el usuario autoriza una descarga y quedan páginas luego de un bloque válido
-- **THEN** la sesión puede continuar secuencialmente bajo límites acumulados de solicitudes y duración, revalidando la continuidad de cada bloque
+- **THEN** la sesión encadena bloques automáticamente mientras haya páginas pendientes y permanezca dentro de sus límites acumulados de solicitudes y duración, revalidando la continuidad de cada bloque
 - **AND** si llega al límite, se cancela o falla, conserva los bloques confirmados y ofrece reanudación explícita cuando la continuidad siga siendo válida
 
 ### Requirement: Evidencia y disponibilidad editorial Kitsu
-El sistema MUST distinguir total declarado, registros conocidos, recorrido paginado, disponibilidad individual, fechas pasadas, previstas y sin confirmar, y progreso personal. MUST mostrar fuente y fecha de consulta, distinguir inventario desconocido, vacío observado, parcial y de recorrido completo, y mantener lectura offline con indicación de antigüedad al vencer a los siete días. MUST conservar fechas futuras explícitas y su procedencia, incluida la próxima fecha informada cuando exista. Una fecha pasada MUST indicar evidencia editorial según fuente y MUST NOT afirmar disponibilidad en streaming. La completitud del recorrido MUST NOT acreditar estreno, habilitar un denominador sin evidencia suficiente ni provocar retiros o cambios de estado. El sistema MUST NOT acreditar automáticamente, inferir periodicidad ni crear registros desde el total declarado.
+El sistema MUST distinguir total declarado, registros conocidos, recorrido paginado, disponibilidad individual, fechas pasadas, previstas y sin confirmar, y progreso personal. MUST mostrar fuente y fecha de consulta, distinguir inventario desconocido, vacío observado, parcial y de recorrido completo, y mantener lectura offline con indicación de antigüedad al vencer a los siete días. MUST conservar fechas futuras explícitas y su procedencia, incluida la próxima fecha informada entre las observaciones vigentes del recorrido correspondiente cuando exista. Una fecha pasada MUST indicar evidencia editorial según fuente y MUST NOT afirmar disponibilidad en streaming. La completitud del recorrido MUST NOT acreditar estreno, habilitar un denominador sin evidencia suficiente ni provocar retiros o cambios de estado. El sistema MUST NOT acreditar automáticamente, inferir periodicidad ni crear registros desde el total declarado.
 
 #### Scenario: Doce declarados y ocho con fecha pasada
 - **WHEN** hay doce declarados, ocho registros con fecha pasada y cuatro con fechas futuras informadas

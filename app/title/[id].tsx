@@ -768,7 +768,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         <DetailSections value={section} onChange={value => { setQuickTarget(false); setSection(value); }} personal />
         <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>
-        <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} />
+        <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} active={focused && section === "summary"} />
 
         {!item.overview?.trim() && (bindings || !granularTitleEligible(item)) && <EmptyDetailSummary />}
         {item.overview?.trim() && <Card>

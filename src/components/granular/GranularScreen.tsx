@@ -1,7 +1,8 @@
+import { Ionicons } from "@expo/vector-icons";
 import { OptionMenu } from "../organization/OptionMenu";
 import { ObservedPersonalProgress } from "../progress/ObservedPersonalProgress";
 import { consumptionIntent, requestGeneration, type ConsumptionDateMode } from "../../core/granularInteraction";
-import { GranularCoveragePanel } from "./GranularCoveragePanel";
+import { GranularEditorialSummary } from "./GranularEditorialSummary";
 import { useGranularDay } from "./useGranularDay";
 import type { ProgressDatabase } from "../../storage/personalProgressRepo";
 import { createRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -44,10 +45,11 @@ const filters=[["active","Todas"],["marked","Marcadas"],["pending","Sin marcar"]
 const errorText=(error:unknown)=>error instanceof Error?error.message:"No se pudo completar la operación.";
 const asInteger=(raw:string)=>/^\d+$/.test(raw.trim())?Number(raw):NaN;
 
-export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialSource,initialSeason,fixtureArtwork,active=true}:{fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]}) {
+export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialSource,initialSeason,fixtureArtwork,onBack,active=true}:{onBack?:()=>void;fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]}) {
   const {theme}=useAppTheme();
   const {width,height,fontScale}=useWindowDimensions();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
+  const [containerWidth,setContainerWidth]=useState<number|null>(null);
   const list = useRef<FlatList<GranularRow>>(null);
   const managementTrigger = useRef<View>(null);
   const [groupRemoval, setGroupRemoval] = useState<{id:string;label:string;revision:number}|null>(null);
@@ -382,8 +384,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       return updated;
     });
   }
-  const usefulWidth=Math.min(width,1040)-space.md*2;
-  const columns=grid?Math.max(1,Math.min(6,Math.floor(usefulWidth/((kitsuScope||scope?205:145)*Math.max(fontScale,1))))):1;
+  const viewportWidth=width-left-right;
+  const usefulWidth=Math.min(containerWidth??viewportWidth,viewportWidth,1040)-space.md*2;
+  const columns=grid?Math.max(1,Math.min(usefulWidth>=600?3:2,Math.floor(usefulWidth/(166*Math.max(fontScale,1))))):1;
+  const auxiliary=usefulWidth>=620*Math.max(fontScale,1);
   const wide=usefulWidth>=850*Math.max(fontScale,1);
 
   const reading=item.medium!=="audiovisual";
@@ -460,15 +464,56 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         onPress:()=>setGroupRemoval({id:entry.id,label:groupName(entry),revision:screen.revision})})),
     ]:[]),
   ];
+  const sourceOptions=[
+    {label:"Tu lista",selected:manual,onPress:()=>switchScope("manual")},
+    ...kitsu.map((ref,index)=>({label:kitsu.length===1?"Guía Kitsu":`Guía Kitsu ${index+1}`,selected:animeId===ref.externalId,
+      onPress:()=>switchScope(`kitsu:${ref.externalId}`)})),
+    ...(historyCount>0||history?[{label:"Unidades históricas",selected:history,onPress:()=>switchScope("history")}]:[]),
+    ...tv.map((ref,index)=>({label:tv.length===1?"Guía TMDB":`Guía TMDB ${index+1}`,selected:source===ref.externalId,
+      onPress:()=>switchScope(ref.externalId)})),
+  ];
+  const selectablePage=enabled?rows.filter(row=>!row.retired):[];
+  const pageSelected=selectablePage.length>0&&selectablePage.every(row=>selected[row.id]);
+  function togglePageSelection() {
+    if (loading||busy||!screen||choice||interval||!selectablePage.length) return;
+    if (!selection.length) selectedRevision.current=screen.revision;
+    setSelected(previous=>{
+      const updated={...previous};
+      for (const row of selectablePage) {
+        if (pageSelected) delete updated[row.id];
+        else updated[row.id]=row;
+      }
+      return updated;
+    });
+  }
+  const nextEmission=kitsuScope&&inventory?.next?<Label>Próxima fecha prevista según Kitsu: {civilDateLabel(inventory.next)}</Label>:null;
+  const tmdbGuide=screen?.guide;
+  const accreditedCoverage=coverage?.denominator!=null&&coverage.percent!=null
+    ? {count:coverage.counted,denominator:coverage.denominator,percent:coverage.percent}:undefined;
+  const operationTitle=downloadMessage??(kitsuScope?
+    !remoteAllowed?"Consulta en línea deshabilitada":downloadFailure?"No se pudo completar la consulta":
+    inventory?.stale?"Información vencida":inventory?.coverage==="partial"?"Descarga parcial":
+    inventory?.coverage==="terminal"?"Guía descargada":inventory?.coverage==="empty"?"Consulta sin episodios":
+    inventory?.durable?"Guía guardada":"Guía aún no descargada":
+    tmdbGuide?.checkedAt==null?(tmdbGuide?.members.length?"Guía guardada":"Guía aún no descargada"):
+    !clock.current||tmdbGuide.structuralMode==="stale"?"Información vencida":
+    tmdbGuide.structuralMode==="partial"?"Descarga parcial":"Guía descargada");
+  const operationIcon=downloadFailure?"alert-circle-outline":kitsuScope&&!remoteAllowed?"lock-closed-outline":
+    operationTitle==="Guía descargada"?"checkmark-circle-outline":
+    operationTitle==="Información vencida"||operationTitle==="Descarga parcial"?"time-outline":"cloud-download-outline";
   const header=<View style={{gap:space.md}}>
-    <Label heading prominent>{item.title}</Label>
+    {onBack&&<View style={{alignSelf:"flex-start"}}><Button label="Volver a la obra" icon="arrow-back" variant="quiet" onPress={onBack}/></View>}
+    <View style={{...wrap,justifyContent:"space-between"}}>
+      <View style={{flexGrow:1,flexShrink:1}}>
+        <Label heading prominent>{granularHeading(item)}</Label>
+        <Label muted>{item.title}</Label>
+      </View>
+      {sourceOptions.length>1&&<OptionMenu title="Fuente de seguimiento" accessibilityLabel="Fuente de seguimiento" label={sourceOptions.find(option=>option.selected)?.label??scopeLabel}
+        icon="chevron-down" disabled={busy||!!choice||!!interval} options={sourceOptions}/>}
+      {!!management.length&&<OptionMenu anchorRef={managementTrigger} title="Gestionar inventario" label="Gestionar inventario"
+        disabled={busy||!!choice||!!interval} icon="ellipsis-horizontal" iconOnly options={management}/>}
+    </View>
     <View style={wrap}>
-      <Button label="Tu lista" selected={manual} disabled={busy} onPress={()=>switchScope("manual")}/>
-      {kitsu.map((ref,index)=><Button key={ref.externalId} label={kitsu.length===1?"Guía Kitsu":`Guía Kitsu ${index+1}`}
-        selected={animeId===ref.externalId} disabled={busy} onPress={()=>switchScope(`kitsu:${ref.externalId}`)}/>)}
-      {(historyCount>0||history)&&<Button label="Unidades históricas" selected={history} disabled={busy} onPress={()=>switchScope("history")}/>}
-      {tv.map((ref,index)=><Button key={ref.externalId} label={tv.length===1?"Guía TMDB":`Guía TMDB ${index+1}`}
-        selected={source===ref.externalId} disabled={busy} onPress={()=>switchScope(ref.externalId)}/>)}
       {scope&&!!guide?.index.length&&<OptionMenu title="Temporadas" label={season===0?"Especiales":`Temporada ${season}`}
         accessibilityLabel="Elegir temporada" icon="chevron-down" disabled={busy}
         options={guide.index.map(entry=>({label:entry.number===0?"Especiales":`T${entry.number}`,selected:entry.number===season,
@@ -478,73 +523,90 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
           {label:"Sin grupo",selected:group===null,onPress:()=>switchGroup(null)},
           ...groups.map(entry=>({id:entry.id,label:groupName(entry),selected:group===entry.id,onPress:()=>switchGroup(entry.id)}))]}/>}
     </View>
-    {busy&&controller.current&&<View style={wrap}><Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/></View>}
     {eligible && explicit && !screen?.enabled && <Button label="Habilitar seguimiento granular" disabled={busy||!screen}
       onPress={()=>run(async()=>{await setGranularEnabled(item.id,screen!.revision,true,database);})}/>}
     {!eligible && <Label muted>El formato actual no admite nuevas decisiones. Se conservan las anteriores.</Label>}
     {!!guide?.seasonConflicts.length&&<Label muted>Referencias de temporada incompatibles. Se muestran los alcances identificados.</Label>}
-    <GranularCoveragePanel scope={manual?groupLabel:scopeLabel}
-      marked={marked} reading={reading} denominator={scope?coverage?.denominator:manual?screen?.manual.total:null} percent={coverage?.percent}
-      outside={screen&&marked!=null?Math.max(0,screen.marked-marked):0}
-      caption={scope?((screen?.guide?.checkedAt!=null||!!screen?.guide?.members.length)?coverage?.caption??"Guía parcial":
-        loading?"Cargando guía…":"Guía aún no descargada"):screen?"":"Cargando lista…"}>
-      <ObservedPersonalProgress itemId={item.id} classification={item} database={database} active={active}/>
-    </GranularCoveragePanel>
-    {kitsuScope&&<View style={{gap:space.xs}}>
-      <Label muted>{inventory?.durable??0} episodios conocidos · {{
-        unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",empty:"Consulta sin episodios",
-      }[inventory?.coverage??"unknown"]}</Label>
-      {inventory?.evidence&&<>
-        <Label muted>Kitsu · Consulta {new Date(inventory.evidence.checkedAt).toLocaleDateString("es-AR")}{inventory.stale?" · Información vencida":""}</Label>
-        <Label muted>{inventory.evidence.observedCount} obtenidos · {inventory.evidence.relationshipCount??"Desconocido"} en la relación · {inventory.evidence.declaredTotal??"Desconocido"} declarados</Label>
-        <Label muted>{inventory.past} con fecha pasada · {inventory.currentDay} de hoy sin hora · {inventory.future} previstos · {inventory.unknown} sin fecha vigente</Label>
-        {!!(inventory.conserved||inventory.retainedDates.past||inventory.retainedDates.currentDay||inventory.retainedDates.future)&&
-          <Label muted>{inventory.conserved} conservados fuera del recorrido · Fechas pendientes de revalidar: {inventory.retainedDates.past+inventory.retainedDates.currentDay+inventory.retainedDates.future}</Label>}
-        {inventory.next&&<Label>Próxima fecha prevista según Kitsu: {civilDateLabel(inventory.next)}</Label>}
-        {!!inventory.conflicts.length&&<Label muted>{inventory.conflicts.length} referencias pendientes de reconciliación.</Label>}
-      </>}
-      {remoteAllowed?<View style={wrap}>
-        {inventory?.continuation&&<Button label="Continuar descarga" disabled={busy} onPress={()=>downloadAnime("continue")}/>}
-        <Button label={downloadFailure==="continue"&&!inventory?.continuation?"Reiniciar descarga":inventory?.evidence?"Actualizar guía":"Descargar guía"}
-          disabled={busy} onPress={()=>downloadAnime("refresh")}/>
-        {downloadFailure&&(downloadFailure!=="continue"||inventory?.continuation)&&
-          <Button label="Reintentar" disabled={busy} onPress={()=>downloadAnime(downloadFailure)}/>}
-      </View>:<Label muted>Consulta en línea deshabilitada. Las unidades guardadas siguen disponibles.</Label>}
-    </View>}
-    {screen?.guide?.checkedAt!=null&&<Label muted>Consulta {new Date(screen.guide.checkedAt).toLocaleDateString("es-AR")}</Label>}
-    {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") &&
-      <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
+    <View style={{flexDirection:auxiliary?"row":"column-reverse",gap:space.md,alignItems:"stretch"}}>
+      <View style={{flex:1,minWidth:0}}>
+        <GranularEditorialSummary key={source} variant="full" source={scopeLabel} reading={reading} count={scope?tmdbGuide?.marked:marked}
+          known={kitsuScope?inventory?.durable:scope?tmdbGuide?.members.filter(member=>!member.retired).length:history?undefined:screen?.manual.total}
+          upcoming={kitsuScope&&inventory?.evidence&&!inventory.stale&&inventory.past+inventory.currentDay+inventory.future>0
+            ?inventory.future:undefined}
+          showKnownProgress={!scope}
+          coverage={accreditedCoverage}
+          outside={screen&&marked!=null?Math.max(0,screen.marked-marked):0}
+          status={kitsuScope?{unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",
+            empty:"Consulta sin episodios"}[inventory?.coverage??"unknown"]:scope?
+            (screen?.guide?.checkedAt!=null||!!screen?.guide?.members.length?coverage?.caption??"Guía parcial":
+              loading?"Cargando guía…":"Guía aún no descargada"):
+            manual?groupLabel:undefined}
+          next={!auxiliary?nextEmission:undefined}
+          details={kitsuScope?<>
+            {inventory?.evidence&&<>
+                <Label muted>Kitsu · Consulta {new Date(inventory.evidence.checkedAt).toLocaleDateString("es-AR")}{inventory.stale?" · Información vencida":""}</Label>
+                <Label muted>{inventory.evidence.observedCount} obtenidos · {inventory.evidence.relationshipCount??"Desconocido"} en la relación · {inventory.evidence.declaredTotal??"Desconocido"} declarados</Label>
+                <Label muted>{inventory.past} con fecha pasada · {inventory.currentDay} de hoy sin hora · {inventory.future} previstos · {inventory.unknown} sin fecha vigente</Label>
+                {!!(inventory.conserved||inventory.retainedDates.past||inventory.retainedDates.currentDay||inventory.retainedDates.future)&&
+                  <Label muted>{inventory.conserved} conservados fuera del recorrido · Fechas pendientes de revalidar: {inventory.retainedDates.past+inventory.retainedDates.currentDay+inventory.retainedDates.future}</Label>}
+                {!!inventory.conflicts.length&&<Label muted>{inventory.conflicts.length} referencias pendientes de reconciliación.</Label>}
+            </>}
+          </>:scope?<>
+            {screen?.guide?.checkedAt!=null&&<Label muted>TMDB · Consulta {new Date(screen.guide.checkedAt).toLocaleDateString("es-AR")}</Label>}
+            {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") &&
+              <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
+          </>:undefined}
+          operation={kitsuScope||scope?{
+            title:operationTitle,icon:operationIcon,active:!!downloadMessage,
+            description:kitsuScope&&!remoteAllowed?"Las unidades guardadas siguen disponibles.":
+              operationTitle==="Información vencida"?"Podés consultar la guía guardada o actualizarla.":
+              operationTitle==="Descarga parcial"?"Ya podés consultar las unidades guardadas.":undefined,
+            actions:downloadMessage?<Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/>:
+              kitsuScope?remoteAllowed?<View style={wrap}>
+                {inventory?.continuation&&<Button label="Continuar descarga" disabled={busy} onPress={()=>downloadAnime("continue")}/>}
+                <Button label={downloadFailure==="continue"&&!inventory?.continuation?"Reiniciar descarga":inventory?.evidence?"Actualizar guía":"Descargar guía"}
+                  disabled={busy} onPress={()=>downloadAnime("refresh")}/>
+                {downloadFailure&&(downloadFailure!=="continue"||inventory?.continuation)&&
+                  <Button label="Reintentar" disabled={busy} onPress={()=>downloadAnime(downloadFailure)}/>}
+              </View>:undefined:<View style={wrap}>
+                <Button label="Consultar temporadas" disabled={busy||!eligible} onPress={()=>download(true)}/>
+                <Button label="Actualizar temporada" disabled={busy||!eligible} onPress={()=>download(false)}/>
+              </View>,
+          }:undefined}
+        />
+      </View>
+      <View style={{width:auxiliary?226:"100%",gap:space.sm}}>
+        {auxiliary&&nextEmission&&<Card>{nextEmission}</Card>}
+        <Card style={{padding:space.md}}>
+        <ObservedPersonalProgress itemId={item.id} classification={item} database={database} active={active}/>
+        </Card>
+      </View>
+    </View>
+    <Label heading>Tu seguimiento</Label>
     <View style={{...wrap,justifyContent:"space-between"}}>
-      <View style={{flexGrow:wide?0:1,flexBasis:wide?"24%":"100%",minWidth:0}}>
+      <View style={{flex:1,minWidth:fontScale>=1.5?"100%":110}}>
         <Input hideLabel label="Buscar unidades" placeholder="Número o título" value={query} editable={!busy&&!choice&&!interval} onChangeText={value=>{
           if(lock.current||value===query)return;
           clearProjection();setReadMessage(value.trim()?"Buscando episodios…":"Restaurando posición…");requestedPage.current=value.trim()?1:"restore";setQuery(value);
         }}/>
       </View>
-      {pageInfo.pages>1&&<View style={{...wrap,flexWrap:"nowrap",gap:space.xs,maxWidth:"100%"}}>
-        <Button icon="chevron-back" iconOnly={!wide} label="Anterior" disabled={loading||busy||!!choice||!!interval||pageInfo.page<=1} onPress={()=>jump(pageInfo.page-1)}/>
-        {editingPage?<><View style={{width:64,flexShrink:1}}>
-          <Input hideLabel label="Página local" inputMode="numeric" returnKeyType="go" autoFocus selectTextOnFocus
-            value={pageDraft} editable={!busy} onChangeText={setPageDraft} onSubmitEditing={()=>jump(asInteger(pageDraft))}/>
-        </View><Button icon="checkmark" iconOnly label="Ir" onPress={()=>jump(asInteger(pageDraft))}/>
-          <Button icon="close" iconOnly label="Cancelar edición de página" onPress={()=>{setEditingPage(false);setPageError(null);}}/></>:
-          <Button variant="quiet" icon="pencil-outline" label={`Página ${pageInfo.page} de ${pageInfo.pages}`} disabled={loading||busy||!!choice||!!interval}
-            onPress={()=>{setPageDraft(String(pageInfo.page));setEditingPage(true);}}/>}
-        <Button icon="chevron-forward" iconOnly={!wide} label="Siguiente" disabled={loading||busy||!!choice||!!interval||pageInfo.page>=pageInfo.pages} onPress={()=>jump(pageInfo.page+1)}/>
-      </View>}
       <View style={{...wrap,flexShrink:1}}>
         <OptionMenu title="Filtros" label={activeFilters.find(([key])=>key===filter)?.[1]??"Todas"} accessibilityLabel="Filtros" icon="chevron-down"
           disabled={busy||!!choice||!!interval} options={activeFilters.map(([key,label])=>({label,selected:filter===key,onPress:()=>switchFilter(key)}))}/>
-        <Button icon={grid?"list-outline":"grid-outline"} label={grid?"Lista":"Cuadrícula"} iconOnly onPress={()=>setGrid(value=>!value)}/>
-        {!!management.length&&<OptionMenu anchorRef={managementTrigger} title="Gestionar inventario" label="Gestionar inventario"
-          disabled={busy||!!choice||!!interval} icon="ellipsis-horizontal" iconOnly options={management}/>}
+        <View style={{flexDirection:"row",borderRadius:radius.control,backgroundColor:theme.global.surface}}>
+          <Button icon="list-outline" label="Lista" iconOnly variant="quiet" selected={!grid} onPress={()=>setGrid(false)}/>
+          <Button icon="grid-outline" label="Cuadrícula" iconOnly variant="quiet" selected={grid} onPress={()=>setGrid(true)}/>
+        </View>
       </View>
     </View>
-    <Label muted>{pageInfo.total} unidades locales</Label>
-    {(downloadMessage||loading)&&<View style={wrap} accessibilityLiveRegion="polite" accessibilityState={{busy:true}}>
-      <ActivityIndicator size="small" color={theme.global.accent}/><Label muted>{downloadMessage??readMessage}</Label>
+    <View style={{...wrap,justifyContent:"space-between"}}>
+      <Label muted>{pageInfo.total.toLocaleString("es-AR")} unidades locales</Label>
+      {!!selectablePage.length&&<Button variant="link" label={pageSelected?"Deseleccionar página":"Seleccionar página"}
+        disabled={loading||busy||!!choice||!!interval} onPress={togglePageSelection}/>}
+    </View>
+    {loading&&!downloadMessage&&<View style={wrap} accessibilityLiveRegion="polite" accessibilityState={{busy:true}}>
+      <ActivityIndicator size="small" color={theme.global.accent}/><Label muted>{readMessage}</Label>
     </View>}
-    {pageError&&<Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{pageError}</Text>}
     {!!result&&<Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{result}</Text>}
     <OrganizationError error={error} retry={()=>void reload()}/>
     {editor&&<Card>
@@ -572,9 +634,26 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     </Card>}
   </View>;
 
+  const pager=pageInfo.pages>1?<View style={{alignItems:"center",paddingVertical:space.xs}}>
+      {pageInfo.pages>1&&<View style={{...wrap,justifyContent:"center",gap:space.xs,maxWidth:"100%"}}>
+        <Button icon="chevron-back" iconOnly={!wide} label="Anterior" disabled={loading||busy||!!choice||!!interval||pageInfo.page<=1} onPress={()=>jump(pageInfo.page-1)}/>
+        {editingPage?<><View style={{width:64,flexShrink:1}}>
+          <Input hideLabel label="Página local" inputMode="numeric" returnKeyType="go" autoFocus selectTextOnFocus
+            value={pageDraft} editable={!busy} onChangeText={setPageDraft} onSubmitEditing={()=>jump(asInteger(pageDraft))}/>
+        </View><Button icon="checkmark" iconOnly label="Ir" onPress={()=>jump(asInteger(pageDraft))}/>
+          <Button icon="close" iconOnly label="Cancelar edición de página" onPress={()=>{setEditingPage(false);setPageError(null);}}/></>:
+          <Button variant="quiet" icon="pencil-outline" label={`Página ${pageInfo.page} de ${pageInfo.pages}`} disabled={loading||busy||!!choice||!!interval}
+            onPress={()=>{setPageDraft(String(pageInfo.page));setEditingPage(true);}}/>}
+        <Button icon="chevron-forward" iconOnly={!wide} label="Siguiente" disabled={loading||busy||!!choice||!!interval||pageInfo.page>=pageInfo.pages} onPress={()=>jump(pageInfo.page+1)}/>
+      </View>}
+      {pageError&&<Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{pageError}</Text>}
+    </View>:null;
+
   const selectionCount = Object.keys(selected).length;
   const rowMenus=useMemo(()=>new Map(storedRows.map(row=>[row.id,createRef<View>()])),[storedRows]);
-  return <View style={{ flex: 1, backgroundColor: theme.global.background, paddingBottom: bottom }}>
+  return <View onLayout={event=>setContainerWidth(event.nativeEvent.layout.width-left-right)}
+    style={{ flex: 1, backgroundColor: theme.global.background, paddingBottom: bottom,paddingTop:onBack?top:0,paddingLeft:left,paddingRight:right }}>
+  {/* B.1 will move the inventory into its own bounded scrolling region. */}
   <FlatList ref={list} key={columns} style={{flex:1,backgroundColor:theme.global.background}}
     contentContainerStyle={{padding:space.md,gap:space.md,width:"100%",maxWidth:1040,alignSelf:"center"}}
     data={rows} numColumns={columns} keyExtractor={row=>row.id} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={5}
@@ -599,6 +678,11 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       const detailImage=kitsuScope?admittedImageUrl(kitsuMember?.episode.thumbnail,imagePolicy):posterUrl(member?.image,"w342");
       const runtime=kitsuMember?.episode.durationMinutes??member?.runtime;
       const canReveal=!!(detailOverview||detailImage);
+      const revealDetails=()=>{
+        setFailedArtwork(null);
+        if(grid||!canReveal) setCardDetail({id:row.id,heading,title:label,overview:detailOverview,image:detailImage??undefined});
+        else setRevealed(open?null:row.id);
+      };
       const options=[
         ...(!row.retired&&enabled?[{label:marked?"Desmarcar":"Marcar",disabled,onPress:()=>openChoice([row],!marked)},
           ...(marked?[{label:"Editar fecha",disabled,onPress:()=>openChoice([row],true)}]:[])]:[]),
@@ -607,26 +691,39 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
             if(screen)await retireGranularUnit(item.id,row.id,!row.retired,screen.revision,database);
           })}]:[]),
         ...(grid&&label?[{label:"Ver título completo",onPress:()=>setCardDetail({id:row.id,heading,title:label})}]:[]),
-        ...(canReveal?[{label:open?"Ocultar detalles":"Mostrar sinopsis e imagen",onPress:()=>{setFailedArtwork(null);if(grid)setCardDetail({id:row.id,heading,title:label,overview:detailOverview,image:detailImage??undefined});else setRevealed(open?null:row.id);}}]:[]),
+        ...(canReveal?[{label:open?"Ocultar detalles":"Mostrar sinopsis e imagen",onPress:revealDetails}]:[]),
       ];
       const foreground=picked?theme.global.selectedForeground:theme.global.textPrimary;
       const secondary=picked?theme.global.selectedForeground:theme.global.textSecondary;
-      const horizontal=!grid&&width>=390&&fontScale<1.5;
+
+      const status=<Button icon={marked?"checkmark-circle":"ellipse-outline"} iconOnly variant="quiet"
+        label={`${marked?"Desmarcar":"Marcar"} ${heading}`} disabled={disabled} onPress={()=>openChoice([row],!marked)}/>;
+      const actions=<View style={{...wrap,gap:0,flexShrink:0}}>
+        {(canReveal||!!label)&&<Button icon="information-circle-outline" iconOnly variant="quiet"
+          label={`${open?"Ocultar detalles de":"Información de"} ${heading}`} onPress={revealDetails}/>}
+        <Pressable accessibilityRole="checkbox" accessibilityLabel={`${picked?"Deseleccionar":"Seleccionar"} ${heading}`}
+          accessibilityHint={label??undefined} accessibilityState={{checked:picked,disabled}} disabled={disabled} focusable={!disabled}
+          onFocus={()=>setFocused(row.id)} onBlur={()=>setFocused(null)} onPress={()=>toggleSelection(row)}
+          style={({pressed})=>({height:44,width:44,alignItems:"center",justifyContent:"center",borderRadius:radius.control,
+            borderWidth:1,borderColor:focused===row.id?theme.global.accent:theme.global.border,opacity:disabled||pressed?0.6:1})}>
+          <Ionicons name={picked?"remove":"add"} size={18} color={foreground} accessible={false}/>
+        </Pressable>
+        {!!options.length&&<OptionMenu anchorRef={rowMenus.get(row.id)} title={`Opciones de ${heading}`} label="Opciones" icon="ellipsis-horizontal"
+          variant="quiet" iconOnly accessibilityLabel={`Opciones de ${heading}`} options={options}/>}
+      </View>;
+      const horizontal=!grid&&fontScale<1.5;
       return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
-        <View style={{height:grid?(kitsuScope||scope?168:144)*Math.max(fontScale,1):undefined,flexDirection:"row",alignItems:"flex-start",borderRadius:radius.card, borderWidth:2,
+        <View style={{height:grid?((kitsuScope||scope?128:100)*Math.max(fontScale,1)+(usefulWidth/columns<220?90:50)):undefined,
+          flexDirection:horizontal?"row":"column",alignItems:horizontal?"center":"stretch",padding:space.sm,
+          borderRadius:radius.card,borderWidth:1,
           borderColor:focused===row.id?theme.global.accent:picked?theme.global.selectedBorder:theme.global.surface,
           backgroundColor:picked?theme.global.selectedSurface:theme.global.surface}}>
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={`${picked?"Deseleccionar":"Seleccionar"} ${heading}`}
-            accessibilityHint={`${label?`${label} · `:""}${marked?"Marcado":"Sin marcar"} · ${kitsuMember?.retained?"Fecha conservada":available}`}
-            accessibilityState={{checked:picked,disabled}} disabled={disabled} focusable={!disabled}
-            onFocus={()=>setFocused(row.id)} onBlur={()=>setFocused(null)} onPress={()=>toggleSelection(row)}
-            style={({pressed})=>({flex:1,minWidth:0,minHeight:48,flexDirection:horizontal?"row":"column",
-              gap:space.sm,padding:space.sm,opacity:pressed?0.75:1})}>
+          {horizontal&&status}
+          <View style={{flex:1,minWidth:0,gap:space.xs,paddingHorizontal:space.xs}}>
             {!grid&&open&&detailImage&&failedArtwork!==row.id&&<Image accessibilityLabel={`Imagen de ${heading}`} source={fixtureArtwork??{uri:detailImage}}
               onError={()=>setFailedArtwork(row.id)} resizeMode="cover"
-              style={{alignSelf:"flex-start",width:horizontal?116:"100%",height:horizontal?65:undefined,aspectRatio:16/9,borderRadius:radius.card}}/>}
-            <View style={{flex:1,minWidth:0,gap:space.xs}}>
-              <Text numberOfLines={grid?2:undefined} style={[type.heading,{color:foreground,fontVariant:["tabular-nums"]}]}>{heading}</Text>
+              style={{alignSelf:"flex-start",width:"100%",maxWidth:200,aspectRatio:16/9,borderRadius:radius.card}}/>}
+              <Text numberOfLines={grid?2:undefined} style={[grid?type.control:type.title,{color:theme.global.accent,fontVariant:["tabular-nums"]}]}>{heading}</Text>
               {label&&<Text accessibilityLabel={label} numberOfLines={grid?2:undefined} style={[type.control,{color:foreground}]}>{label}</Text>}
               <Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>
                 {runtime!=null?`${runtime} min · `:""}{marked?(reading?"✓ Leído":"✓ Visto"):(reading?"○ Sin leer":"○ Sin ver")}
@@ -639,13 +736,14 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
                 <Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>N.º relativo: {kitsuMember.episode.relativeNumber.toLocaleString("es-AR",{useGrouping:false})}</Text>}
               {!grid&&row.consumed_on&&<Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>Consumo: {civilDateLabel(row.consumed_on)}</Text>}
               {!grid&&open&&detailOverview&&<Text style={[type.caption,{color:foreground}]}>{detailOverview}</Text>}
-            </View>
-          </Pressable>
-          {!!options.length&&<OptionMenu anchorRef={rowMenus.get(row.id)} title={`Opciones de ${heading}`} label="Opciones" icon="ellipsis-horizontal"
-            variant="quiet" iconOnly accessibilityLabel={`Opciones de ${heading}`} options={options}/>}
+          </View>
+          {horizontal?actions:<View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",alignItems:"center"}}>
+            {status}{actions}
+          </View>}
         </View>
       </View>;
     }}/>
+    {pager}
     <ActionPanel centered triggerRef={rowMenus.get(cardDetail?.id??"")??managementTrigger} title={cardDetail?.heading??"Episodio"} visible={!!cardDetail} onClose={()=>setCardDetail(null)}>
       {cardDetail?.title&&<Label>{cardDetail.title}</Label>}
       {cardDetail?.image&&<Image accessibilityLabel={`Imagen de ${cardDetail.heading}`} source={fixtureArtwork??{uri:cardDetail.image}}
@@ -660,7 +758,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         if(group===groupRemoval.id)switchGroup(null);
         setResult("Grupo eliminado. Las unidades se conservan en Sin grupo.");
       }}/>
-    {(choice||interval)&&<View testID="granular-confirmation-bar" style={{maxHeight:height*0.48,padding:space.sm,borderTopWidth:1,
+    {(choice||interval)&&<View testID="granular-confirmation-bar" style={{maxHeight:height*0.48,padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,
       borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
       <View style={{width:"100%",maxWidth:1040,alignSelf:"center",flexShrink:1,gap:space.sm,
         flexDirection:wide?"row":"column",alignItems:wide?"flex-end":"stretch"}}>
@@ -699,7 +797,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       </View>
       </View>
     </View>}
-    {selectionCount>0 && !choice && !interval && <View style={{padding:space.sm,borderTopWidth:1,borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
+    {selectionCount>0 && !choice && !interval && <View style={{padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,width:"96%",maxWidth:960,alignSelf:"center",borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
       <View style={wrap}>
         <Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{selectionCount} {selectionCount===1?"seleccionada":"seleccionadas"}</Text>
         <Button label={Object.values(selected).some(row=>row.marked!==1)?"Marcar selección":"Editar fechas de la selección"} disabled={busy||!enabled||!screen||loading}

@@ -95,10 +95,10 @@ export function PersonalProgressSection({ itemId, classification, progress, comp
       <OrganizationButton label="Restablecer" variant="link" disabled={blocked} onPress={() => { setOptions(false); setBase({ progress, classification }); setConfirmation("reset"); }} />
     </View>}
     {loading && <Text accessibilityLiveRegion="polite" style={[type.control, muted]}>Cargando progreso…</Text>}
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: space.xl, rowGap: space.lg }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: compact ? space.sm : space.xl, rowGap: compact ? space.xs : space.lg }}>
       {progress?.position ? (compact ? <Text style={[type.control, text, { flexShrink: 1 }]}>{progressPositionLabel(progress.position)}</Text> : <PersonalProgressPosition position={progress.position} />) : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
       {!editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, maxWidth: "100%" }}>
-        {next && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" variant="primary" disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
+        {next && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" iconOnly={compact} variant={compact ? "secondary" : "primary"} disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
         {eligibility !== "none" && <OrganizationButton label={progress?.position ? "Editar" : eligibility === "explicit" ? "Activar seguimiento manual" : "Registrar progreso"} accessibilityLabel={progress?.position ? "Editar progreso" : undefined} icon={progress?.position ? "create-outline" : "add"} iconOnly={!!progress?.position && !!next} variant={progress?.position ? "secondary" : "primary"} buttonRef={trigger} disabled={blocked} onPress={begin} />}
       </View>}
     </View>

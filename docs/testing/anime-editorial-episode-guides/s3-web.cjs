@@ -108,6 +108,16 @@ function start(file,args,env){
     return true;
   })()`),label).catch(async error=>{throw Error(error.message+" | "+(await body()).slice(0,1500));});
  };
+ const stat=async(label,value)=>wait(()=>evaluate(`[...document.querySelectorAll("[data-testid^=granular-summary-]")].some(e=>e.getAttribute("aria-label")===${JSON.stringify(label+": "+value)})`),label+": "+value);
+ const accredited=()=>evaluate(`document.querySelector('[aria-label="Cobertura acreditada de episodios estrenados"]')?.getAttribute("aria-valuenow")??null`);
+ const selectSource=async name=>{
+   await click("Fuente de seguimiento");
+   await click(name);
+ };
+ const expandSummary=async()=>{
+   const expanded=await evaluate(`Boolean(document.querySelector('[aria-label="Ocultar detalles"]'))`);
+   if(!expanded)await click("Ver detalles");
+ };
  const size=(width,height)=>cdp('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
  const capture=async name=>fs.writeFileSync(path.join(out,name+'.png'),Buffer.from((await cdp('Page.captureScreenshot',{format:'png'})).data,'base64'));
  await cdp("Page.enable");
@@ -118,7 +128,14 @@ function start(file,args,env){
    // Let the prior document release its OPFS access handles before opening another fixture.
    await cdp("Page.navigate",{url:"about:blank"});
    await wait(()=>evaluate('location.href==="about:blank"'),"cierre de la sesión anterior");
-   await cdp("Page.navigate",{url:base+"/dev/granular-review?kitsu="+scenario});
+   // The failure fixture uses its own loopback origin so the preceding stress
+   // fixture's SQLite worker cannot retain an OPFS handle for the same database.
+   const origin=scenario==="interval"?`http://127.0.0.1:${port}`:base;
+   await cdp("Page.navigate",{url:origin+"/dev/granular-review?kitsu="+scenario});
+   if(scenario==="12" && process.env.EDITORIAL_V4_EVIDENCE){
+     await has("Ver episodios");
+     await capture("a-resumen-compacto");
+   }
    await click("Abrir guía Kitsu TEST");
  };
  const fill = async (label,value) => {
@@ -189,11 +206,11 @@ function start(file,args,env){
    await click("Actualizar guía");
    await click("Cancelar descarga");
    await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
-   await has("140 episodios conocidos");
+   await stat("Conocidos","140");
    await cdp("Network.setBlockedURLs",{urls:["https://kitsu.io/*"]});
    await click("Actualizar guía");
    await has("No se pudo conectar con Kitsu");
-   await has("140 episodios conocidos");
+   await stat("Conocidos","140");
    await cdp("Network.setBlockedURLs",{urls:[]});
    results.retry=await action("Reintentar","80 obtenidos");
    await wait(async()=>!(await body()).includes("Actualizando guía…"),"reintento finalizado");
@@ -209,7 +226,7 @@ function start(file,args,env){
    assert.equal(liveRequests.length,navigationCount);
    await cdp("Network.setBlockedURLs",{urls:["https://kitsu.io/*"]});
    await cdp("Page.navigate",{url:route});
-   await has("140 episodios conocidos");
+   await stat("Conocidos","140");
    await has("Página 2 de 4");
    assert.equal(liveRequests.length,navigationCount);
    await capture("kitsu-real-web-offline");
@@ -225,7 +242,7 @@ function start(file,args,env){
   await has("Guía Kitsu");
   await has("Cobertura desconocida");
   if(productionWeb){
-   await has("9 episodios conocidos");
+   await stat("Conocidos","9");
    if((await body()).includes("Descargar guía"))throw Error("Gate de producción abierto.");
    await capture("kitsu-produccion-web");
   }
@@ -233,11 +250,95 @@ function start(file,args,env){
   console.log("PASS ruta real de Episodios: preferencia sensible y revelación deliberada, restauración v12, cero red externa.");
   return;
  }
+ if(process.env.EDITORIAL_V4_PREVIEW_TEST){
+  await open("12");
+  await click("Volver a ficha TEST");
+  await click("Ver Guía Kitsu");
+  await has("Cobertura desconocida");
+  await click("Descargar guía");
+  await stat("Próximos","4");
+  await fill("Buscar unidades","8");
+  await click("Seleccionar Ep. 8");
+  await click("Marcar hasta aquí");
+  await click("Confirmar");
+  await stat("Vistos","7");
+  await fill("Buscar unidades","105");
+  await click("Marcar Episodio sin número");
+  await click("Confirmar");
+  await stat("Vistos","8");
+  await click("Volver a ficha TEST");
+  await stat("Vistos","8");
+  await stat("Conocidos","12");
+  await stat("Próximos","4");
+  await has("Próxima emisión prevista");
+  await has("Tu lista · 0 de 12 vistos");
+  assert.equal(await evaluate(`document.querySelector('[aria-label="Avance sobre unidades conocidas"]')?.getAttribute("aria-valuenow")`),"67");
+  await capture("a-r04-ficha-390");
+  await click("Tema claro TEST");
+  await has("Tema TEST: claro");
+  await size(320,1000);
+  await wait(()=>evaluate("innerWidth===320&&document.documentElement.scrollWidth<=321"),"ficha compacta sin desborde");
+  await capture("a-r04-ficha-clara-320");
+  await click("Ver episodios");
+  await stat("Vistos","8");
+  await selectSource("Guía TMDB");
+  await has("Guía aún no descargada");
+  await open("partial");
+  await click("Descargar guía");
+  await stat("Conocidos","80");
+  await click("Volver a ficha TEST");
+  await has("Cobertura parcial");
+  await capture("a-r04-ficha-parcial");
+  await open("expired");
+  await click("Volver a ficha TEST");
+  await has("Información vencida");
+  assert.ok(!(await body()).includes("Próxima emisión prevista"));
+  await capture("a-r04-ficha-vencida");
+  await cdp("Page.navigate",{url:`http://127.0.0.1:${port}/dev/granular-review?kind=manga&size=12`});
+  await stat("Leídos","0");
+  await stat("Conocidos","12");
+  await has("Ver capítulos");
+  assert.ok(!(await body()).includes("Guía Kitsu ·"));
+  await capture("a-r04-ficha-capitulos");
+  assert.deepEqual(external,[]);
+  console.log("PASS ficha compacta Kitsu, Tu lista, TMDB, parcial, vencida y Capítulos");
+  return;
+ }
  await open("12");
  await has("Cobertura desconocida");
+ await stat("Conocidos","0");
+ await has("Guía aún no descargada");
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   await click("Descargar guía");
+   await click("Cancelar descarga");
+   await has("Guía aún no descargada");
+   await stat("Conocidos","0");
+   await capture("a-r03-cancelada");
+ }
  await click("Descargar guía");
  await has("Descargando guía…");
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-descarga-activa");
+ await has("Próxima fecha prevista según Kitsu");
+ await stat("Vistos","0");
+ await stat("Conocidos","12");
+ await stat("Próximos","4");
+ await has("Guía descargada");
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   for(const width of [320,390,768,1280]){
+     await size(width,1000);
+     await wait(()=>evaluate(`innerWidth===${width}&&document.documentElement.scrollWidth<=innerWidth+1`),"resumen sin desborde");
+     await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+     await capture("a-r01-resumen-"+width);
+   }
+   await size(390,1000);
+   await wait(()=>evaluate(`(()=>{
+     const rows=[...document.querySelectorAll('[data-testid="granular-unit-row"]')].slice(0,3);
+     return rows.length===3&&rows[0].offsetTop===rows[1].offsetTop&&rows[2].getBoundingClientRect().top>rows[1].getBoundingClientRect().top;
+   })()`),"mosaico móvil estabilizado antes de expandir");
+ }
+ await expandSummary();
  await has("8 con fecha pasada");
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-detalles-expandidos");
  await has("4 previstos");
  await has("Próxima fecha prevista según Kitsu");
  const hasEpisodeImage=()=>evaluate("Boolean(document.querySelector('img[alt=\"Imagen de Ep. 1\"]'))");
@@ -259,16 +360,34 @@ function start(file,args,env){
  await click("Actualizar guía");
  await has("Actualizando guía…");
  await wait(async()=>!(await body()).includes("1 seleccionada"),"selección invalidada al actualizar");
- await click("Tu lista");
+ await selectSource("Tu lista");
  await has("12 unidades locales");
- await click("Guía TMDB");
+ await stat("Vistos","0");
+ await stat("Conocidos","12");
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-r01-manual");
+ await selectSource("Guía TMDB");
  await has("Guía aún no descargada");
  await click("Gestionar inventario");
  await click("Actualizar temporada");
  await has("TEST Unidad 1");
- await click("Guía Kitsu");
+ await stat("Conocidos","1");
+ await has("1 marca fuera del conteo mostrado");
+ assert.equal(await accredited(),null);
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   await capture("a-r02-tmdb-sin-denominador");
+   await click("Consultar temporadas");
+   await click("Elegir temporada");
+   await click("T1");
+   await click("Actualizar temporada");
+   await stat("Conocidos","12");
+   await has("0 de 11 episodios estrenados");
+   assert.equal(await accredited(),"0");
+   await has("1 marca fuera del conteo mostrado");
+   await capture("a-r02-tmdb-acreditada");
+ }
+ await selectSource("Guía Kitsu");
  await has("Próxima fecha prevista según Kitsu");
- await has("1 vistos");
+ await stat("Vistos","1");
  await has("Temporada 3 · Episodio 10");
  await fill("Buscar unidades","9");
  await has("Consumo: 29/02/2024");
@@ -276,7 +395,13 @@ function start(file,args,env){
  await click("Editar fecha");
  await click("Cancelar");
  await fill("Buscar unidades"," ");
+ await has("Seleccionar página");
+ await wait(()=>evaluate('Boolean(document.querySelector("[data-testid=granular-unit-row]"))'),"lista móvil cargada");
  await capture("kitsu-12-390");
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   await evaluate('document.querySelector("[data-testid=granular-unit-row]").scrollIntoView({block:"center"})');
+   await capture("a-lista-movil");
+ }
  await click("Cuadrícula");
  await size(1280,1000);
  await has("Un título editorial largo");
@@ -284,8 +409,29 @@ function start(file,args,env){
  assert.ok(mosaicHeights.length>=4);
  assert.equal(new Set(mosaicHeights).size,1);
  await capture("kitsu-mosaico-metadata");
- await click("Opciones de Ep. 4");
- await click("Ver título completo");
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   await size(768,1024);
+   await wait(()=>evaluate('document.querySelectorAll("[data-testid=granular-unit-row]").length>=3'),"filas del mosaico tablet");
+   await capture("a-mosaico-tablet");
+   await size(390,1000);
+   await wait(()=>evaluate(`(()=>{
+     const tops=[...document.querySelectorAll('[data-testid="granular-unit-row"]')].slice(0,3).map(node=>node.getBoundingClientRect().top);
+     return tops.length===3&&tops[0]===tops[1]&&tops[2]>tops[1];
+   })()`),"dos columnas en el mosaico móvil");
+   await capture("a-movil-completo");
+   await evaluate('document.querySelector("[data-testid=granular-unit-row]").scrollIntoView({block:"center"})');
+   await capture("a-mosaico-movil");
+   await click("Seleccionar página");
+   await has("12 seleccionadas");
+   await capture("a-barra-contextual");
+   await click("Limpiar selección");
+   await size(1280,1000);
+   await wait(()=>evaluate(`(()=>{
+     const tops=[...document.querySelectorAll('[data-testid="granular-unit-row"]')].slice(0,3).map(node=>node.getBoundingClientRect().top);
+     return tops.length===3&&tops.every(top=>top===tops[0]);
+   })()`),"mosaico de escritorio");
+ }
+ await click("Información de Ep. 4");
  await has("Un título editorial largo");
  assert.equal(thumbnailRequests.length,0);
  await click("Cerrar Ep. 4");
@@ -313,6 +459,11 @@ function start(file,args,env){
  await has("1 unidad confirmada.");
  await open("partial");
  await click("Descargar guía");
+ await has("Cobertura parcial");
+ await has("Descarga parcial");
+ await stat("Conocidos","80");
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-r03-parcial");
+ await expandSummary();
  await has("80 obtenidos");
  await fill("Buscar unidades","sin-coincidencias-TEST");
  await has("Sin coincidencias en el inventario local.");
@@ -322,7 +473,10 @@ function start(file,args,env){
  await has("120 obtenidos");
  await open("retained");
  await has("Consulta sin episodios");
+ await expandSummary();
  await has("Fechas pendientes de revalidar: 12");
+ assert.equal(await evaluate(`document.querySelector('[data-testid="granular-summary-próximos"]')`+"!==null"),false);
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-r01-conservadas");
  assert.ok(!(await body()).includes("Próxima fecha prevista"));
  await fill("Buscar unidades","9");
  await click("Opciones de Ep. 9");
@@ -331,10 +485,14 @@ function start(file,args,env){
  await click("Cancelar");
  await open("expired");
  await has("Información vencida");
+ assert.equal(await evaluate(`document.querySelector('[data-testid="granular-summary-próximos"]')`+"!==null"),false);
+ assert.ok(!(await body()).includes("Guía descargada"));
+ if(process.env.EDITORIAL_V4_EVIDENCE)await capture("a-r03-vencida");
  await open("conflict");
  await click("Descargar guía");
+ await expandSummary();
  await has("3 referencias pendientes de reconciliación");
- await click("Unidades históricas");
+ await selectSource("Unidades históricas");
  await has("Histórica");
  await fill("Buscar unidades","Histórica con grupo A");
  await click("Seleccionar T2 · E04");
@@ -346,7 +504,9 @@ function start(file,args,env){
  const requestsBeforeClosedGate=thumbnailRequests.length;
  await open("12&art=closed");
  await click("Descargar guía");
+ await expandSummary();
  await has("12 obtenidos");
+ await expandSummary();
  await has("8 con fecha pasada");
  assert.equal(await hasEpisodeImage(),false);
  await click("Opciones de Ep. 1");
@@ -357,6 +517,22 @@ function start(file,args,env){
  await capture("kitsu-arte-cerrado");
  await size(1280,1000);
  await open("long&stress=1");
+ if(process.env.EDITORIAL_V4_EVIDENCE){
+   await click("Volver a ficha TEST");
+   await click("Tema oscuro TEST");
+   await has("Tema TEST: oscuro");
+   await click("Abrir guía Kitsu TEST");
+   await has("Página 1 de 125");
+   await has("TEST · Episodio 1");
+   await capture("a-escritorio-oscuro");
+   await click("Volver a ficha TEST");
+   await click("Tema claro TEST");
+   await has("Tema TEST: claro");
+   await click("Abrir guía Kitsu TEST");
+   await has("Página 1 de 125");
+   await has("TEST · Episodio 1");
+   await capture("a-escritorio-claro");
+ }
  await has("Página 1 de 125");
  await has("TEST · Episodio 1");
  await capture("kitsu-barra-escritorio");
@@ -364,7 +540,12 @@ function start(file,args,env){
  await capture("kitsu-barra-movil");
  await size(320,1000);
  await evaluate("document.body.style.zoom='2'");
- await wait(()=>evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"barra sin desborde");
+ await wait(()=>evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"barra sin desborde").catch(async error=>{
+   await capture("a-desborde-diagnostico");
+   const overflow=await evaluate(`[...document.querySelectorAll("body *")].filter(e=>e.getBoundingClientRect().right>innerWidth+1).slice(0,12)
+     .map(e=>[e.tagName,e.getAttribute("aria-label"),e.getBoundingClientRect().right])`);
+   throw Error(error.message+" | "+JSON.stringify(overflow));
+ });
  await evaluate("document.body.style.zoom='1'");
  await size(1280,1000);
  await click("Página 1 de 125");
@@ -382,12 +563,15 @@ function start(file,args,env){
  await click("Volver a ficha TEST");
  await click("Abrir guía Kitsu TEST");
  await has("TEST · Episodio 4961");
+ await expandSummary();
  await has("2000 con fecha pasada");
  await has("3000 previstos");
+ await click("Ocultar detalles");
  await click("Filtros");
  await click("Sin marcar");
  await fill("Buscar unidades","Episodio 49");
  await has("Página 1 de 3");
+ await has("TEST · Episodio 4901");
  await evaluate("document.activeElement?.blur()");
  await click("Siguiente");
  await has("TEST · Episodio 4929");
@@ -417,6 +601,8 @@ function start(file,args,env){
  await has("3200 marcas nuevas");
  await has("1200 episodios anunciados");
  await size(390,1000);
+ await wait(()=>evaluate(`getComputedStyle(document.querySelector('[data-testid="granular-confirmation-bar"]').firstElementChild).flexDirection==="column"`),
+   "confirmación apilada en móvil");
  assert.equal(await evaluate(`document.querySelectorAll('[data-testid="granular-confirmation-bar"] [role=button]').length`),2);
  await wait(()=>evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"),"confirmación compacta sin desborde");
  await capture("kitsu-confirmacion-1200-anunciados");
@@ -441,7 +627,7 @@ function start(file,args,env){
  await has("500 marcas a quitar");
  await capture("kitsu-desmarcar-todos");
  await click("Cancelar");
- await has("500 vistos");
+ await stat("Vistos","500");
  await click("Gestionar inventario");
  await click("Desmarcar todos");
  await click("Confirmar");

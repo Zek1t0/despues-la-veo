@@ -28,7 +28,7 @@ Como parte de 2.1 y 2.5, verificar conversión inequívoca, conservación histó
 - [x] 3.5 Integrar revelación de sinopsis y arte sujeto al permiso, con placeholders y filtros sensibles. Confirmar cero solicitudes de thumbnail antes de revelar o con gate bloqueado.
 - [x] 3.6 Integrar búsqueda, anterior, siguiente y edición del número con controles actuales. Probar total filtrado, consulta sin coincidencias en guía parcial, R05, edición reversible y agrupada, página única, actividad durante búsqueda, salto y restauración, saltos inválidos y ausencia de solicitudes remotas al navegar.
 - [x] 3.7 Restaurar navegación al volver y reiniciar en Lista y Cuadrícula. Probar ancla que cambia de página, fallback ajustado y cursor personal intacto.
-- [x] 3.8 Integrar Marcar hasta aquí en la barra contextual para un extremo elegible y Marcar rango para dos extremos compatibles. Probar orden inclusivo, confirmación compacta con más de mil futuros, autorización única, ejecución automática y resultado parcial. R06–R07: aplicar también al marcado y desmarcado masivos y a Desmarcar todos por fuente, temporada o grupo.
+- [x] 3.8 Integrar Marcar hasta aquí en la barra contextual para un extremo elegible y Marcar rango para dos extremos compatibles como operación histórica de S3, conservada en A hasta su reemplazo por Seleccionar rango en B. Probar orden inclusivo, confirmación compacta con más de mil futuros, autorización única, ejecución automática y resultado parcial. R06–R07: aplicar también al marcado y desmarcado masivos y a Desmarcar todos por fuente, temporada o grupo.
 - [x] 3.9 Cerrar checkpoint S3 con revisión funcional sobre datos descartables en Web y Android de desarrollo. Verificar el flujo integrado y registrar por separado simulación, fixture y dispositivo real.
 
 ## 4. S4 — Regresión y aceptación
@@ -45,8 +45,8 @@ Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 se completan sobre
 
 ## A · Adaptación visual V4
 
-- [ ] A.1 Crear las variantes completa y compacta del resumen y conectar datos y acciones reales. Verificar alcance por fuente, próxima emisión, detalles, cursor, enlace de ficha y ausencia de porcentajes no acreditados.
-- [ ] A.2 Adaptar encabezado, herramientas, Lista, Mosaico, paginador, barra contextual, confirmaciones y resultados. Comparar las cuatro capturas y verificar temas, densidad, controles reales preservados y revelación explícita.
+- [x] A.1 Crear las variantes completa y compacta del resumen y conectar datos y acciones reales. Verificar alcance por fuente, próxima emisión, detalles, cursor, enlace de ficha y ausencia de porcentajes no acreditados.
+- [x] A.2 Adaptar encabezado, herramientas, Lista, Mosaico, paginador, barra contextual, confirmaciones y resultados. Comparar las cuatro capturas y verificar temas, densidad, controles reales preservados y revelación explícita.
 - [ ] A.3 Revisar visualmente V4 en Web y Android con viewport estrecho, tablet, escritorio y texto ampliado. Verificar títulos largos y metadata ausente y obtener aprobación visual del usuario.
 - [ ] A.4 Registrar diff, evidencia nueva por plataforma y checkpoint A tras aprobar la revisión.
 
