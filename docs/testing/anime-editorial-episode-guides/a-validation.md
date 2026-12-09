@@ -59,9 +59,10 @@ Las capturas están en `.expo/anime-editorial-a-evidence/`. Entre ellas están `
 
 ## Estado de tareas
 
-- A.1 y A.2 completas. OpenSpec queda en 27/43.
-- A.3 cuenta con aprobación visual del usuario y evidencia Web. Queda pendiente la comprobación de V4 en Android.
-- A.4 cuenta con revisión externa favorable. Quedan pendientes la evidencia nueva de Android y el checkpoint posterior a A.3.
+- A.1 y A.2 completas.
+- A.3 completa con evidencia Web de Chrome TEST y aceptación visual de V4 en Android físico confirmada por el usuario.
+- A.4 completa con revisión externa favorable, evidencia por plataforma y el checkpoint publicado de implementación A, `9648fa0fc37ddf9ef2ea5ee633033b2db3f32071` en `feat/anime-editorial-episode-guides`. El diff de implementación se identifica por el rango entre el boundary A y este checkpoint.
+- OpenSpec queda en 29/43. Los pendientes de B, C y S4 conservan su alcance.
 
 ## Correcciones A-R01–A-R03
 
@@ -73,7 +74,7 @@ Respecto de V4, los indicadores pueden distribuirse en varias filas con ancho re
 
 La evidencia nueva se guarda en el mismo directorio de capturas, con prefijos `a-r01-`, `a-r02-` y `a-r03-`. El harness de Chrome comprueba los indicadores sin expandir el resumen. Para contrastar TMDB usa Especiales sin denominador y Temporada 1 con 12 conocidos, 11 estrenados acreditados y una marca Kitsu fuera del conteo. Para Capítulos se usó `/dev/granular-review?kind=manga&size=12`, con 0 leídos y 12 conocidos, tema claro y zoom al 200 %.
 
-TypeScript, la exportación Web en `.expo/anime-editorial-a-r-build-final/`, OpenSpec estricto del change y de las 31 especificaciones principales y las regresiones de repositorio S1–S3 pasaron. Las capturas de Chrome a 320, 390, 768 y 1280 px incluyen el caso Kitsu de ocho fechas pasadas y cuatro futuras, la guía parcial y vencida, las fechas conservadas, la ficha y la operación activa y cancelada. La comprobación de esta interfaz en Android sigue pendiente.
+TypeScript, la exportación Web en `.expo/anime-editorial-a-r-build-final/`, OpenSpec estricto del change y de las 31 especificaciones principales y las regresiones de repositorio S1–S3 pasaron. Las capturas de Chrome a 320, 390, 768 y 1280 px incluyen el caso Kitsu de ocho fechas pasadas y cuatro futuras, la guía parcial y vencida, las fechas conservadas, la ficha y la operación activa y cancelada.
 
 El recorrido completo de Chrome TEST pasó con cero solicitudes externas, incluida la regresión de 5.000 filas, la restauración y el fallo del segundo lote. Para reproducir la matriz ampliada usar `EDITORIAL_V4_EVIDENCE=1` con `s3-web.cjs`.
 
@@ -97,7 +98,7 @@ S1 comprobó el gate de producción en el servicio editorial. El intento adicion
 4. Abrir Kitsu · 5.000 y editar la página. Verificar que Seleccionar página afecte la ventana filtrada de hasta 40 unidades. Confirmar que la barra contextual envuelva los controles y que Cancelar conserve las marcas. Cambiar a Tu lista y TMDB desde el selector para revisar sus recuentos y controles propios.
 5. Abrir Kitsu · Parcial y comprobar el estado parcial antes de continuar. En Kitsu · 1.020 con fallo, comprobar que el resultado parcial siga visible tras fallar el segundo lote.
 
-La evidencia Chrome se limita al navegador y transporte TEST. El zoom de Chrome aproxima texto ampliado y no sustituye fontScale nativo. La aceptación Android previa corresponde a S3. La evidencia Web de V4 y la aprobación visual del usuario están registradas. La comprobación Android de V4 y su checkpoint siguen pendientes. La aceptación definitiva de desplazamiento independiente, gesto, teclado e insets físicos corresponde a B. Tampoco se midió una mejora de rendimiento de C.
+La evidencia Chrome se limita al navegador y transporte TEST. El zoom de Chrome aproxima texto ampliado y no sustituye fontScale nativo. La aceptación visual de V4 en Android físico fue confirmada por el usuario. Se registra como evidencia de aceptación, sin atribuirle capturas, mediciones o casos individuales que el usuario no informó. La aceptación anterior de S3 se conserva como evidencia de esa etapa. La aceptación definitiva de desplazamiento independiente, gesto, teclado e insets físicos corresponde a B. Tampoco se midió una mejora de rendimiento de C.
 
 ## Pendientes de bloques posteriores
 

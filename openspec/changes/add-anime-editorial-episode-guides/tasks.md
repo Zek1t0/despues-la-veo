@@ -47,8 +47,8 @@ Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 se completan sobre
 
 - [x] A.1 Crear las variantes completa y compacta del resumen y conectar datos y acciones reales. Verificar alcance por fuente, próxima emisión, detalles, cursor, enlace de ficha y ausencia de porcentajes no acreditados.
 - [x] A.2 Adaptar encabezado, herramientas, Lista, Mosaico, paginador, barra contextual, confirmaciones y resultados. Comparar las cuatro capturas y verificar temas, densidad, controles reales preservados y revelación explícita.
-- [ ] A.3 Revisar visualmente V4 en Web y Android con viewport estrecho, tablet, escritorio y texto ampliado. Verificar títulos largos y metadata ausente y obtener aprobación visual del usuario.
-- [ ] A.4 Registrar diff, evidencia nueva por plataforma y checkpoint A tras aprobar la revisión.
+- [x] A.3 Revisar visualmente V4 en Web y Android con viewport estrecho, tablet, escritorio y texto ampliado. Verificar títulos largos y metadata ausente y obtener aprobación visual del usuario.
+- [x] A.4 Registrar diff, evidencia nueva por plataforma y checkpoint A tras aprobar la revisión.
 
 ## B · Interacción, desplazamiento y áreas seguras
 
