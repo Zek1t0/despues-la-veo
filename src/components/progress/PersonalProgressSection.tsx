@@ -14,10 +14,10 @@ import type { ProgressDraft } from "../../core/personalProgressPresentation";
 const drafts = new Map<string, { draft: ProgressDraft; base: { progress: PersonalProgress | null; classification: MediaClassification } | null }>();
 
 export type PersonalProgressSectionProps = { itemId: string; classification: MediaClassification; progress: PersonalProgress | null;
-  compact?: boolean; active?: boolean; loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
+  compact?: boolean; quickAdvance?: boolean; active?: boolean; loading?: boolean; readError?: unknown; onRetry(): void; save(intent: ProgressIntent): Promise<PersonalProgress>;
   onConfirmed(progress: PersonalProgress): void; scale?: AccreditedPositionScale };
 
-export function PersonalProgressSection({ itemId, classification, progress, compact = false, active = true, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
+export function PersonalProgressSection({ itemId, classification, progress, compact = false, quickAdvance = true, active = true, loading = false, readError, onRetry, save, onConfirmed, scale }: PersonalProgressSectionProps) {
   const { theme } = useAppTheme();
   const { fontScale } = useWindowDimensions();
   const [help, setHelp] = useState(false);
@@ -86,20 +86,20 @@ export function PersonalProgressSection({ itemId, classification, progress, comp
     if (event.key === "Escape" && (editor || confirmation)) { event.preventDefault(); event.stopPropagation(); cancelAction(); }
   } } : {};
   return <View {...escape} onAccessibilityEscape={cancelAction} style={compact ? { paddingTop: space.sm, gap: space.sm, borderTopWidth: 1, borderColor: theme.global.border } : { padding: space.lg, gap: space.md, borderRadius: radius.card, borderWidth: 1, borderColor: theme.global.border, backgroundColor: theme.global.surface, overflow: "hidden" }}>
-    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
+    {!compact&&<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm }}>
       <Text accessibilityRole="header" style={[compact ? type.control : type.title, text]}>Última posición manual</Text>
       {!editor && !confirmation && progress?.position && <OrganizationButton label="Más opciones de progreso" icon="ellipsis-horizontal" iconOnly variant="link" expanded={options} disabled={blocked} onPress={() => setOptions(value => !value)} />}
-    </View>
+    </View>}
     {options && !editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm, borderBottomWidth: 1, borderColor: theme.global.border, paddingBottom: space.sm }}>
       <Text style={[type.caption, muted]}>Opciones de la posición</Text>
       <OrganizationButton label="Restablecer" variant="link" disabled={blocked} onPress={() => { setOptions(false); setBase({ progress, classification }); setConfirmation("reset"); }} />
     </View>}
     {loading && <Text accessibilityLiveRegion="polite" style={[type.control, muted]}>Cargando progreso…</Text>}
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: compact ? space.sm : space.xl, rowGap: compact ? space.xs : space.lg }}>
-      {progress?.position ? (compact ? <Text style={[type.control, text, { flexShrink: 1 }]}>{progressPositionLabel(progress.position)}</Text> : <PersonalProgressPosition position={progress.position} />) : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
+      {progress?.position ? (compact ? <Text style={[type.control, text, { flexShrink: 1 }]}>Última posición: {progressPositionLabel(progress.position,true)}</Text> : <PersonalProgressPosition position={progress.position} />) : <Text style={[type.heading, text, { flexShrink: 1 }]}>{readError ? "Progreso no disponible" : progress ? "Progreso restablecido" : "Sin progreso registrado"}</Text>}
       {!editor && !confirmation && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.sm, maxWidth: "100%" }}>
-        {next && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" iconOnly={compact} variant={compact ? "secondary" : "primary"} disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
-        {eligibility !== "none" && <OrganizationButton label={progress?.position ? "Editar" : eligibility === "explicit" ? "Activar seguimiento manual" : "Registrar progreso"} accessibilityLabel={progress?.position ? "Editar progreso" : undefined} icon={progress?.position ? "create-outline" : "add"} iconOnly={!!progress?.position && !!next} variant={progress?.position ? "secondary" : "primary"} buttonRef={trigger} disabled={blocked} onPress={begin} />}
+        {next && quickAdvance && <OrganizationButton label="Sumar episodio" accessibilityLabel={`Sumar un episodio. Registrar ${progressPositionLabel(next)}`} icon="add" iconOnly={compact} variant={compact ? "secondary" : "primary"} disabled={blocked || stale} onPress={() => { void persist(next, progress, classification); }} />}
+        {eligibility !== "none" && <OrganizationButton label={progress?.position ? "Editar" : eligibility === "explicit" ? "Activar seguimiento manual" : "Registrar progreso"} accessibilityLabel={progress?.position ? "Editar progreso" : undefined} icon={progress?.position ? "create-outline" : "add"} iconOnly={!!progress?.position && (compact || !!next)} variant={progress?.position ? "secondary" : "primary"} buttonRef={trigger} disabled={blocked} onPress={begin} />}
       </View>}
     </View>
     {incompatible && <Text accessibilityRole="alert" style={[type.control, { color: theme.semantic.dangerText }]}>La clasificación actual no coincide con esta posición. La conservamos sin convertirla.</Text>}
@@ -124,6 +124,8 @@ export function PersonalProgressSection({ itemId, classification, progress, comp
       {draft.mode === "chapter" && <><OrganizationInput label="Último capítulo" value={draft.chapter} keyboardType="decimal-pad" inputMode="decimal" editable={!blocked} placeholder="Ej. 128,5" onChangeText={chapter => setDraft(d => ({ ...d, chapter }))} /><Text style={[type.caption, muted]}>Hasta 999999.999999. Admitimos coma o punto y hasta seis decimales.</Text></>}
       {draft.mode === "special" && <><OrganizationInput label="Posición especial" value={draft.label} editable={!blocked} placeholder="Ej. Prólogo" onChangeText={label => setDraft(d => ({ ...d, label }))} /><Text style={[type.caption, muted]}>De 1 a 120 caracteres, sin saltos de línea.</Text></>}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}><OrganizationButton label="Guardar progreso" variant="primary" disabled={blocked || !draft.mode || obsolete || stale || !!confirmation} onPress={submit} /><OrganizationButton label="Cancelar" disabled={busy} onPress={cancelAction} /></View>
+      {compact&&progress?.position&&!confirmation&&<OrganizationButton label="Restablecer" variant="link"
+        disabled={blocked||stale||obsolete} onPress={()=>setConfirmation("reset")}/>}
       <OrganizationButton label="Límites y ayuda" variant="link" expanded={help} onPress={() => setHelp(value => !value)} />
       {help && <Text style={[type.caption, muted]}>La posición no indica cuántos episodios o capítulos consumiste. Temporada 0 puede representar especiales. Los capítulos admiten hasta seis decimales, con coma o punto; máximo 999999.999999. El borrador se conserva durante esta sesión.</Text>}
     </View>}

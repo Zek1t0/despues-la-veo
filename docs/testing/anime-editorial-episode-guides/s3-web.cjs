@@ -110,6 +110,11 @@ function start(file,args,env){
  };
  const stat=async(label,value)=>wait(()=>evaluate(`[...document.querySelectorAll("[data-testid^=granular-summary-]")].some(e=>e.getAttribute("aria-label")===${JSON.stringify(label+": "+value)})`),label+": "+value);
  const accredited=()=>evaluate(`document.querySelector('[aria-label="Cobertura acreditada de episodios estrenados"]')?.getAttribute("aria-valuenow")??null`);
+ const assertOnlyPreviewSource=async label=>{
+   await has(label);
+   const compact=await evaluate(`[...document.querySelectorAll('[data-testid="granular-summary-vistos"]')].length`);
+   assert.equal(compact,1);
+ };
  const selectSource=async name=>{
    await click("Fuente de seguimiento");
    await click(name);
@@ -250,10 +255,273 @@ function start(file,args,env){
   console.log("PASS ruta real de Episodios: preferencia sensible y revelación deliberada, restauración v12, cero red externa.");
   return;
  }
+ if(process.env.EDITORIAL_B_CONTINUOUS_TEST){
+  await size(1280,900);
+  await open("long");
+  await stat("Conocidos","5.000");
+  await has("Última posición: T3 · E10");
+  const outer='document.querySelector("[data-testid=granular-general-scroll]")';
+  const inner='document.querySelector("[data-testid=granular-inventory-scroll]")';
+  const measureHeight=()=>evaluate(`${inner}.getBoundingClientRect().top+${outer}.scrollTop`);
+  await wait(()=>evaluate(`${outer}.scrollHeight>${outer}.clientHeight&&${inner}.scrollHeight>${inner}.clientHeight&&!!${inner}.querySelector('[data-testid=granular-unit-row]')`),"página e inventario montados antes de capturar");
+  await evaluate(`${outer}.scrollTop=0`);
+  await capture("b-r07-01-inicio");
+  const wheelAt=async(element,deltaY)=>{
+    const point=await evaluate(`(()=>{
+      const box=${element}.getBoundingClientRect();
+      return {x:box.left+Math.min(box.width/2,24),y:(Math.max(0,box.top)+Math.min(innerHeight,box.bottom))/2};
+    })()`);
+    await cdp("Input.dispatchMouseEvent",{type:"mouseWheel",...point,deltaX:0,deltaY});
+  };
+  await wheelAt(outer,320);
+  await wait(()=>evaluate(`${outer}.scrollTop>0`),"página desplazada hasta seguimiento");
+  await capture("b-r07-02-seguimiento");
+  const pageOffset=await evaluate(`${outer}.scrollTop`);
+  await wheelAt(inner,150);
+  await wait(()=>evaluate(`${inner}.scrollTop>0&&${outer}.scrollTop===${pageOffset}`),"lista interna independiente de la página continua");
+  await capture("b-r07-03-inventario");
+  await evaluate(`${outer}.scrollTop=${outer}.scrollHeight`);
+  await capture("b-r07-04-paginador");
+  const before=await measureHeight();
+  await click("Seleccionar página");
+  await has("40 seleccionadas");
+  const after=await measureHeight();
+  assert.ok(Math.abs(before-after)<=3,"seleccionar no recorta el encabezado");
+  await capture("b-r07-05-seleccion");
+  await click("Marcar selección");
+  await capture("b-r07-06-confirmacion");
+  await click("Cancelar");
+  await click("Limpiar selección");
+  for(const width of [320,390,768,1280]){
+    await size(width,900);
+    for(const view of ["Lista","Cuadrícula"]){
+      await click(view);
+      await wait(()=>evaluate(`innerWidth===${width}&&document.documentElement.scrollWidth<=innerWidth+1`),"ancho sin desborde");
+      await evaluate(`${outer}.scrollTop=${outer}.scrollHeight`);
+      if(width===390||width===1280){
+        await evaluate(`${inner}.scrollTop=0`);
+        const hitbox=await evaluate(`(()=>{
+          const region=${inner}, box=region.getBoundingClientRect();
+          const y=(Math.max(0,box.top)+Math.min(innerHeight,box.bottom))/2;
+          const xOutside=box.left/2, xInside=box.left+box.width/2;
+          return {y,xInside,xOutside,bounded:box.left>0&&box.right<innerWidth&&
+            region.contains(document.elementFromPoint(xInside,y))&&
+            !region.contains(document.elementFromPoint(xOutside,y))&&
+            ${outer}.contains(document.elementFromPoint(xOutside,y))};
+        })()`);
+        assert.ok(hitbox.bounded,`hitbox acotada de ${view} a ${width} px`);
+        const wheel=async(x,deltaY)=>cdp("Input.dispatchMouseEvent",{type:"mouseWheel",x,y:hitbox.y,deltaX:0,deltaY});
+        const original=await evaluate(`${outer}.scrollTop`);
+        await wheel(hitbox.xInside,110);
+        await wait(()=>evaluate(`${inner}.scrollTop>0&&${outer}.scrollTop===${original}`),"rueda dentro del inventario");
+        const internalOffset=await evaluate(`${inner}.scrollTop`);
+        await wheel(hitbox.xOutside,-70);
+        await wait(()=>evaluate(`${outer}.scrollTop<${original}&&${inner}.scrollTop===${internalOffset}`),"rueda en el margen de la página");
+        await evaluate(`${outer}.scrollTop=${outer}.scrollHeight;${inner}.scrollTop=0`);
+        await wheel(hitbox.xInside,-85);
+        await wait(()=>evaluate(`${outer}.scrollTop<${original}&&${inner}.scrollTop===0`),"rueda encadenada a la página en el extremo superior");
+        await evaluate(`${outer}.scrollTop=${outer}.scrollHeight`);
+      }
+      await capture(`b-r07-${width}-${view==="Lista"?"lista":"mosaico"}`);
+    }
+  }
+  await click("Volver a ficha TEST");
+  await assertOnlyPreviewSource("Guía Kitsu");
+  assert.ok(!(await body()).includes("Tu lista"));
+  await capture("b-r07-07-ficha-kitsu");
+  await click("Ver episodios");
+  await selectSource("Tu lista");
+  await stat("Conocidos","12");
+  await click("Volver a ficha TEST");
+  await assertOnlyPreviewSource("Tu lista");
+  await click("Tema claro TEST");
+  await capture("b-r05-ficha-manual-clara");
+  await click("Ver episodios");
+  await selectSource("Guía TMDB");
+  await has("Guía aún no descargada");
+  await click("Volver a ficha TEST");
+  await has("TMDB · Especiales");
+  await assertOnlyPreviewSource("TMDB · Especiales");
+  await click("Ver episodios");
+  await has("Guía aún no descargada");
+  assert.deepEqual(external,[]);
+  console.log("PASS página continua, geometría de selección y ficha por fuente");
+  return;
+ }
+ if(process.env.EDITORIAL_B_SCROLL_TEST){
+  await cdp("Page.navigate",{url:base+"/dev/granular-review?size=500"});
+  await click("Abrir lista TEST");
+  await has("Página 1 de 13");
+  await has("500 unidades locales");
+  const region=id=>`document.querySelector('[data-testid="${id}"]')`;
+  const general=region("granular-general-scroll"), inventory=region("granular-inventory-scroll");
+  const reachPageEnd=()=>wait(()=>evaluate(`(()=>{
+    const list=${inventory};
+    if(list.querySelector('[aria-label="Seleccionar Ep. 42"]'))return true;
+    list.scrollTop=list.scrollHeight;
+    return false;
+  })()`),"extremo 42 montado en la página natural 1");
+  const layout=grid=>evaluate(`(()=>{
+    const [a,b]=document.querySelectorAll('[data-testid="granular-unit-row"]');
+    return !!b&&(${grid}?a.getBoundingClientRect().top===b.getBoundingClientRect().top&&a.getBoundingClientRect().left!==b.getBoundingClientRect().left:a.getBoundingClientRect().top<b.getBoundingClientRect().top&&a.getBoundingClientRect().left===b.getBoundingClientRect().left);
+  })()`);
+  const anchor=()=>evaluate(`(()=>{
+    const viewport=${inventory}.getBoundingClientRect();
+    const rows=[...${inventory}.querySelectorAll('[data-testid="granular-unit-row"]')];
+    const item=rows.find(row=>{
+      const bounds=row.getBoundingClientRect();
+      return Math.min(bounds.bottom,viewport.bottom)-Math.max(bounds.top,viewport.top)>=bounds.height*0.2;
+    });
+    const label=item?.querySelector('[role="checkbox"]')?.getAttribute('aria-label');
+    return label?{label,relative:item.getBoundingClientRect().top-viewport.top}:null;
+  })()`);
+  await click("Lista");
+  await wait(()=>layout(false),"composición real Lista");
+  await wait(()=>evaluate(`${inventory}.scrollHeight>${inventory}.clientHeight`),"inventario acotado");
+  await evaluate(`${general}.scrollTop=80; ${inventory}.scrollTop=200`);
+  await wait(()=>evaluate(`${general}.scrollTop>0&&${inventory}.scrollTop>0`),"scroll en regiones independientes");
+  await capture("b-lista-390");
+  const before=await anchor();
+  assert.ok(before);
+  await click("Cuadrícula");
+  await wait(()=>layout(true),"composición real Mosaico");
+  await wait(()=>evaluate(`(()=>{
+    const viewport=${inventory}.getBoundingClientRect();
+    const row=[...${inventory}.querySelectorAll('[data-testid="granular-unit-row"]')].find(e=>e.querySelector('[role="checkbox"]')?.getAttribute("aria-label")===${JSON.stringify(before.label)});
+    return row&&Math.abs(row.getBoundingClientRect().top-viewport.top-(${before.relative}))<=8;
+  })()`),"ancla conservada al cambiar de composición "+JSON.stringify(before));
+  await capture("b-mosaico-390");
+  await capture("b-ancla-restaurada");
+  await click("Lista");
+  await wait(()=>layout(false),"regreso a Lista");
+  await reachPageEnd();
+  await click("Seleccionar Ep. 42");
+  await click("Siguiente");
+  await has("Página 2 de 13");
+  await click("Seleccionar Ep. 46");
+  await click("Seleccionar rango");
+  await has("5 seleccionadas");
+  assert.equal(await evaluate(`Boolean(document.querySelector('[data-testid="granular-confirmation-bar"]'))`),false);
+  await capture("b-rango-entre-paginas");
+  await click("Marcar selección");
+  await capture("b-confirmacion-390");
+  for(const width of [320,768,1280]){
+    await size(width,1000);
+    await wait(()=>evaluate(`innerWidth===${width}&&document.documentElement.scrollWidth<=innerWidth+1`),"barra contextual sin desborde");
+    await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+    await capture("b-confirmacion-"+width);
+  }
+  await size(320,1000);
+  await evaluate("document.body.style.zoom='2'");
+  await wait(()=>evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"confirmación con texto ampliado");
+  const controlsInViewport=()=>evaluate(`["Confirmar","Cancelar"].every(label=>{
+    const button=document.querySelector('[data-testid="granular-confirmation-bar"] [aria-label="'+label+'"]');
+    const rect=button?.getBoundingClientRect();
+    return rect&&rect.top>=0&&rect.bottom<=innerHeight+1&&document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest("button")===button;
+  })`);
+  await wait(controlsInViewport,"Confirmar y Cancelar visibles y alcanzables al 200 %");
+  await wait(()=>evaluate(`(()=>{
+    const details=${region("granular-confirmation-details")};
+    if(!details||details.scrollHeight<=details.clientHeight)return false;
+    details.scrollTop=details.scrollHeight;
+    return details.scrollTop>0;
+  })()`),"opciones de fecha desplazables al 200 %");
+  await wait(controlsInViewport,"acciones visibles después de desplazar las opciones de fecha");
+  await capture("b-confirmacion-320-200");
+  await evaluate(`document.querySelector('[data-testid="granular-confirmation-bar"] [aria-label="Confirmar"]').focus()`);
+  await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+  await wait(()=>evaluate('document.activeElement?.getAttribute("aria-label")==="Cancelar"'),"Tab alcanza Cancelar al 200 %");
+  const cancel=await evaluate(`(()=>{
+    const bounds=document.activeElement.getBoundingClientRect();
+    return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+  })()`);
+  for(const type of ["mousePressed","mouseReleased"])
+    await cdp("Input.dispatchMouseEvent",{type,...cancel,button:"left",clickCount:1});
+  await wait(()=>evaluate(`!document.querySelector('[data-testid="granular-confirmation-bar"]')`),"Cancelación al 200 %");
+  await wait(()=>evaluate('document.activeElement?.getAttribute("aria-label")==="Marcar selección"'),"retorno de foco al cerrar");
+  await evaluate("document.body.style.zoom='1'");
+  await stat("Vistos","0");
+  await click("Marcar selección");
+  await wait(()=>evaluate('document.activeElement?.getAttribute("aria-label")==="Confirmar"'),"foco inicial en Confirmar");
+  await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
+  await wait(()=>evaluate(`!document.querySelector('[data-testid="granular-confirmation-bar"]')`),"Escape cierra la confirmación");
+  await stat("Vistos","0");
+  const beforeMark=await evaluate(`${inventory}.scrollTop`);
+  await click("Marcar selección");
+  await evaluate("document.body.style.zoom='2'");
+  await wait(controlsInViewport,"Confirmar alcanzable al 200 % antes de marcar");
+  const confirmAtZoom=await evaluate(`(()=>{
+    const bounds=document.querySelector('[data-testid="granular-confirmation-bar"] [aria-label="Confirmar"]').getBoundingClientRect();
+    return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+  })()`);
+  for(const type of ["mousePressed","mouseReleased"])
+    await cdp("Input.dispatchMouseEvent",{type,...confirmAtZoom,button:"left",clickCount:1});
+  await stat("Vistos","5");
+  await evaluate("document.body.style.zoom='1'");
+  await has("Página 2 de 13");
+  assert.ok(Math.abs(await evaluate(`${inventory}.scrollTop`)-beforeMark)<=8);
+  await click("Desmarcar Ep. 46");
+  await click("Confirmar");
+  await stat("Vistos","4");
+  await click("Seleccionar Ep. 46");
+  await click("Anterior");
+  await has("Página 1 de 13");
+  await reachPageEnd();
+  await click("Seleccionar Ep. 42");
+  await click("Seleccionar rango");
+  await has("5 seleccionadas");
+  await stat("Vistos","4");
+  await click("Marcar selección");
+  await has("1 unidades afectadas");
+  await click("Confirmar");
+  await stat("Vistos","5");
+  await click("Siguiente");
+  await has("Página 2 de 13");
+  await click("Seleccionar Ep. 46");
+  await click("Anterior");
+  await has("Página 1 de 13");
+  await reachPageEnd();
+  await click("Seleccionar Ep. 42");
+  await click("Seleccionar rango");
+  await has("5 seleccionadas");
+  await stat("Vistos","5");
+  await click("Editar fechas de la selección");
+  await click("Hoy");
+  await click("Confirmar");
+  await stat("Vistos","5");
+  await reachPageEnd();
+  await click("Seleccionar Ep. 42");
+  await click("Siguiente");
+  await has("Página 2 de 13");
+  await click("Seleccionar Ep. 46");
+  await click("Seleccionar rango");
+  await has("5 seleccionadas");
+  await click("Desmarcar selección");
+  await click("Confirmar");
+  await stat("Vistos","0");
+  await cdp("Page.navigate",{url:`http://127.0.0.1:${port}/dev/granular-review?size=12&rangecheck=1`});
+  await click("Abrir lista TEST");
+  await click("Seleccionar Ep. 1");
+  await click("Seleccionar Ep. 5");
+  await has("2 seleccionadas");
+  assert.ok(!(await body()).includes("Seleccionar rango"));
+  await click("Cambiar revisión TEST");
+  await wait(async()=>!(await body()).includes("2 seleccionadas"),"invalidación de selección por revisión externa");
+  await click("Seleccionar Ep. 1");
+  await selectSource("Guía TMDB");
+  await has("Guía aún no descargada");
+  assert.ok(!(await body()).includes("1 seleccionada"));
+  assert.deepEqual(external,[]);
+  console.log("PASS regiones independientes, ventana de 500, selección entre páginas y cancelación");
+  return;
+ }
  if(process.env.EDITORIAL_V4_PREVIEW_TEST){
   await open("12");
   await click("Volver a ficha TEST");
-  await click("Ver Guía Kitsu");
+  await assertOnlyPreviewSource("Tu lista");
+  await click("Abrir guía Kitsu TEST");
   await has("Cobertura desconocida");
   await click("Descargar guía");
   await stat("Próximos","4");
@@ -271,7 +539,7 @@ function start(file,args,env){
   await stat("Conocidos","12");
   await stat("Próximos","4");
   await has("Próxima emisión prevista");
-  await has("Tu lista · 0 de 12 vistos");
+  await assertOnlyPreviewSource("Guía Kitsu");
   assert.equal(await evaluate(`document.querySelector('[aria-label="Avance sobre unidades conocidas"]')?.getAttribute("aria-valuenow")`),"67");
   await capture("a-r04-ficha-390");
   await click("Tema claro TEST");
@@ -388,7 +656,7 @@ function start(file,args,env){
  await selectSource("Guía Kitsu");
  await has("Próxima fecha prevista según Kitsu");
  await stat("Vistos","1");
- await has("Temporada 3 · Episodio 10");
+ await has("Última posición: T3 · E10");
  await fill("Buscar unidades","9");
  await has("Consumo: 29/02/2024");
  await click("Opciones de Ep. 9");
@@ -577,19 +845,28 @@ function start(file,args,env){
  await has("TEST · Episodio 4929");
  await click("Volver a ficha TEST");
  await click("Abrir guía Kitsu TEST");
- await has("TEST · Episodio 4929");
+ await has("Página 124 de 125");
  await click("Lista");
- await has("TEST · Episodio 4929");
+ await wait(()=>evaluate(`(()=>{
+   const inventory=document.querySelector('[data-testid="granular-inventory-scroll"]');
+   if(inventory?.innerText.includes("TEST · Episodio 4929"))return true;
+   if(inventory)inventory.scrollTop+=160;
+   return false;
+ })()`),"episodio 4929 en la página restaurada");
  await capture("kitsu-5000-1280");
  await fill("Buscar unidades","3200");
  await click("Seleccionar Ep. 3200");
  await fill("Buscar unidades","3198");
  await click("Seleccionar Ep. 3198");
- await click("Marcar rango");
- await has("3 marcas nuevas");
+ await click("Seleccionar rango");
+ await has("3 seleccionadas");
+ await stat("Vistos","0");
+ assert.equal(await evaluate(`Boolean(document.querySelector('[data-testid="granular-confirmation-bar"]'))`),false);
+ await capture("b-seleccion-rango");
+ await click("Marcar selección");
  await has("3 episodios anunciados");
  await click("Confirmar");
- await has("3 marcas nuevas confirmadas.");
+ await has("3 unidades confirmadas.");
  await click("Gestionar inventario");
  await click("Desmarcar todos");
  await has("3 marcas a quitar");
@@ -621,7 +898,15 @@ function start(file,args,env){
  await has("El lote actual quedó pendiente.");
  await has("500 confirmadas · 520 pendientes");
  await capture("kitsu-intervalo-fallo");
- await click("Cerrar confirmación");
+ const dismiss=await wait(()=>evaluate(`(()=>{
+   const button=document.querySelector('[aria-label="Cerrar confirmación"]');
+   if(!button||button.disabled)return false;
+   const bounds=button.getBoundingClientRect();
+   return {x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2};
+ })()`),"posición de Cerrar confirmación");
+ for(const type of ["mousePressed","mouseReleased"])
+   await cdp("Input.dispatchMouseEvent",{type,...dismiss,button:"left",clickCount:1});
+ await wait(()=>evaluate(`!document.querySelector('[data-testid="granular-confirmation-bar"]')`),"confirmación cerrada");
  await click("Gestionar inventario");
  await click("Desmarcar todos");
  await has("500 marcas a quitar");

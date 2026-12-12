@@ -2,8 +2,9 @@ const assert = require("node:assert/strict");
 const { fixture } = require("../enriched-media-metadata/sqlite-fixtures.cjs");
 const { evolveDatabaseSchema } = require("../../../src/storage/databaseSchema.ts");
 const { readKitsuInventory, readKitsuWindow, downloadKitsuInventory } = require("../../../src/storage/kitsuInventory.ts");
-const { readLocalUnitPage, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, createGranularIntervalConfirmation, readHistoricalUnitDates, saveGranularNavigation } =
+const { resolveGranularRangeSelection, readLocalUnitPage, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, createGranularIntervalConfirmation, readHistoricalUnitDates, saveGranularNavigation } =
   require("../../../src/storage/granularLocalNavigation.ts");
+const { readGranularSource, saveGranularSource } = require("../../../src/storage/granularLocalNavigation.ts");
 const { prepareKitsuGranularFixture } = require("../../../src/dev/mediaReview/kitsuGranularFixture.ts");
 
 const ownerId = "TEST-S3", animeId = "5678", scope = {ownerId, animeId};
@@ -64,10 +65,23 @@ async function main() {
     assert.equal(Math.max(...reads.map(read=>read.rows)),40);
     console.log(JSON.stringify({episodes:5000,actualBytes,initialReads,navigationReads:reads.length,
       navigationOperations:4,navigationPayloadReads:payloadReads(),navigationAggregateReads:aggregateReads(),maxReturnedRows:40,initialMs,navigationMs:Math.round(performance.now()-navigationStart)}));
+    const beforeRange=await readLocalUnitPage(local,{},40,1,long.db);
+    const example=await resolveGranularRangeSelection(local,[uid(2),uid(5)],beforeRange.revision,long.db);
+    assert.deepEqual(example.map(row=>row.id),[uid(2),uid(3),uid(4),uid(5)]);
+    const selection=await resolveGranularRangeSelection(local,[uid(3200),uid(3198)],beforeRange.revision,long.db);
+    assert.deepEqual(selection.map(row=>row.id),[uid(3198),uid(3199),uid(3200)]);
+    assert.ok(selection.every(row=>row.marked!==1));
+    assert.equal((await readLocalUnitPage(local,{},40,1,long.db)).revision,beforeRange.revision);
     const between=await prepareGranularInterval(local,[uid(3200),uid(3198)],[],long.db);
     assert.deepEqual(between.ids.map(unit=>unit.unitId),[uid(3198),uid(3199),uid(3200)]);
     await createGranularIntervalConfirmation(between,long.db).execute([]);
     assert.equal((await prepareGranularInterval(local,[uid(3198),uid(3200)],[],long.db)).ids.length,0);
+    const markedRange=await readLocalUnitPage(local,{},40,1,long.db);
+    const again=await resolveGranularRangeSelection(local,[uid(3198),uid(3200)],markedRange.revision,long.db);
+    assert.ok(again.every(row=>row.marked===1));
+    const mixed=await resolveGranularRangeSelection(local,[uid(3197),uid(3200)],markedRange.revision,long.db);
+    assert.deepEqual(mixed.map(row=>row.marked===1),[false,true,true,true]);
+    await assert.rejects(resolveGranularRangeSelection(local,[uid(3198),uid(3200)],beforeRange.revision,long.db),/Cambió el inventario/);
     assert.equal(await hasPendingGranularInterval(local,[uid(3200)],long.db),true);
     await createGranularIntervalConfirmation(await prepareGranularReset(local,[],long.db),long.db).execute([]);
     const plan=await prepareGranularInterval(local,[uid(5000)],[uid(5000)],long.db);
@@ -149,6 +163,21 @@ async function main() {
     await historic.db.runAsync("INSERT INTO personal_title_progress VALUES (?,1,'season-episode',3,10,NULL,NULL,42)",ownerId);
     await setGranularDecisions(ownerId,(await state(historic.db,ownerId)).revision,
       all.map(unitId=>({unitId,marked:true,consumedOn:"2024-02-29",expectedRevision:null})),historic.db);
+    const personalState=()=>["granular_units","granular_decisions","personal_title_progress"].map(table=>
+      historic.sqlite.prepare(`SELECT * FROM ${table}`).all());
+    const beforeSource=personalState();
+    const beforeRevision=(await state(historic.db,ownerId)).revision;
+    for(const source of [{source:"manual",season:0,group:groupA},{source:`kitsu:${animeId}`,season:0},{source:"1234",season:2}]){
+      await saveGranularSource(ownerId,source,historic.db);
+      const disk=fixture(historic.file);
+      try{
+        assert.deepEqual(await readGranularSource(ownerId,disk.db),source);
+        assert.equal(await readGranularSource("other-title",disk.db),null);
+      }finally{disk.close();}
+    }
+    assert.deepEqual(personalState(),beforeSource);
+    assert.equal((await state(historic.db,ownerId)).revision,beforeRevision);
+    console.log("PASS fuente por título, temporada y grupo al reabrir SQLite, sin cambios de progreso.");
     const resetScope=async (target, ids)=>{
       const operation=await prepareGranularReset(target,[],historic.db);
       assert.deepEqual(operation.ids.map(unit=>unit.unitId),ids);

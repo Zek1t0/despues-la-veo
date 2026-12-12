@@ -52,11 +52,11 @@ Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 se completan sobre
 
 ## B · Interacción, desplazamiento y áreas seguras
 
-- [ ] B.1 Probar el contenedor interno virtualizado y su arbitraje de gestos. Verificar altura adaptativa, búsqueda y paginación accesibles y ancla, offset y foco estables entre Lista/Mosaico, mutaciones, descargas y restauración.
-- [ ] B.2 Implementar Seleccionar rango provisional entre páginas. Verificar extremos invertidos y marcados, grupos, cancelación, revisión obsoleta, cero escrituras y marcado, desmarcado o fechas posteriores con confirmación única; conservar Marcar hasta aquí.
-- [ ] B.3 Ajustar insets y teclado en las rutas reales y en MediaReview. Validar Android físico con gestos, tres botones, TalkBack y Volver, y foco y teclado en Web.
-- [ ] B.4 Revisar regresiones de ámbitos, fechas, sensibilidad, marcas, cursor y Backup v12; repetir 3.200 marcas con 1.200 anunciadas y fallo de segundo lote.
-- [ ] B.5 Registrar resultados de interacción y checkpoint B tras revisión externa y aceptación de plataforma.
+- [x] B.1 Probar la página exterior continua, el contenedor interno virtualizado y su arbitraje de gestos. Verificar la ficha de fuente única, el fallback y la posición manual compacta de B-R05–B-R07. Verificar altura adaptativa, búsqueda y paginación accesibles y ancla, offset y foco estables entre Lista/Mosaico, mutaciones, descargas y restauración.
+- [x] B.2 Implementar Seleccionar rango provisional entre páginas. Verificar extremos invertidos y marcados, grupos, cancelación, revisión obsoleta, cero escrituras y marcado, desmarcado o fechas posteriores con confirmación única; conservar Marcar hasta aquí.
+- [x] B.3 Ajustar insets y teclado en las rutas reales y en MediaReview. Validar Android físico con gestos, tres botones, TalkBack y Volver, y foco y teclado en Web.
+- [x] B.4 Revisar regresiones de ámbitos, fechas, sensibilidad, marcas, cursor y Backup v12; repetir 3.200 marcas con 1.200 anunciadas y fallo de segundo lote.
+- [ ] B.5 Registrar resultados de interacción y checkpoint B tras revisión externa y aceptación de plataforma. Revisión y aceptación registradas en `b-validation.md`. Pendiente únicamente verificar y registrar el hash del checkpoint publicado de B.
 
 ## C · Descarga continua y rendimiento
 

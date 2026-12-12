@@ -1,6 +1,7 @@
 import { backfillMetadataBaselinesWithDb } from "../../storage/mediaMetadataSchema";
 import { useEffect, useState } from "react";
 import { useAppTheme } from "../../theme/AppThemeProvider";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Platform, ScrollView, View } from "react-native";
 
 import * as SQLite from "expo-sqlite";
@@ -9,6 +10,7 @@ import { getSavedTitleWithReferencesByIdWithDb } from "../../storage/savedTitleS
 import { GranularScreen } from "../../components/granular/GranularScreen";
 import { GranularPreview } from "../../components/granular/GranularPreview";
 import { setPersonalProgress } from "../../storage/personalProgressRepo";
+import { saveGranularGroup, state } from "../../storage/granularRepo";
 import { OrganizationButton, OrganizationText } from "../../components/organization/OrganizationUI";
 import { mediaReviewEnabled } from "./mode";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
@@ -16,11 +18,13 @@ import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 import { prepareKitsuGranularFixture, kitsuScenarios, kitsuTestAnime, kitsuTestSource, kitsuFixtureSize, type KitsuScenario } from "./kitsuGranularFixture";
 
 export default function GranularReview({ onExit, requestedSize }: { onExit?: () => void; requestedSize?: number }) {
+  const {top}=useSafeAreaInsets();
   const query=new URLSearchParams(Platform.OS!=="web"||typeof window==="undefined"?"":window.location.search);
-  const size=[12,100,1000,5000].find(n=>n===(requestedSize??Number(query.get("size"))))??12;
+  const size=[12,100,500,1000,5000].find(n=>n===(requestedSize??Number(query.get("size"))))??12;
   const manga=query.get("kind")==="manga";
+  const rangeCheck=query.get("rangecheck")==="1";
   const [kitsu,setKitsu]=useState<KitsuScenario|undefined>(()=>kitsuScenarios.find(scenario=>scenario===query.get("kitsu")));
-  const [show,setShow]=useState<{source:string;season:number}|null>(null);
+  const [show,setShow]=useState<{source:string;season:number;group?:string|null}|null>(null);
   const {setScheme,effectiveScheme,theme}=useAppTheme();
   const [fixture,setFixture]=useState<{db:SQLite.SQLiteDatabase;item:SavedTitleWithProviderReferences;kitsu?:Awaited<ReturnType<typeof prepareKitsuGranularFixture>>}|null>(null);
   const [failure,setFailure]=useState<string|null>(null);
@@ -48,6 +52,11 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
             NULL,CASE WHEN ? THEN 2 ELSE 0 END,0,CASE WHEN ? OR n=1 THEN n ELSE n+3 END,
             CASE WHEN ? AND n=2 THEN '500000' ELSE '000000' END,0 FROM seq`,size,Number(manga),Number(manga),Number(manga),Number(manga));
         if(query.get("race")==="1")await db.runAsync("INSERT INTO granular_groups VALUES ('00000000-0000-4000-8000-000000009999','TEST-S3','manual','Grupo TEST')");
+        if(rangeCheck){
+          const groupId="00000000-0000-4000-8000-000000009998";
+          await db.runAsync("INSERT INTO granular_groups VALUES (?,'TEST-S3','manual','Grupo de rango TEST')",groupId);
+          await db.runAsync("UPDATE granular_units SET group_id=? WHERE owner_id='TEST-S3' AND sort_whole=5",groupId);
+        }
         const count=await db.getFirstAsync<{total:number}>("SELECT COUNT(*) AS total FROM granular_units WHERE owner_id=?", "TEST-S3");
         if(count?.total!==size)throw Error(`Se solicitaron ${size} unidades y se inicializaron ${count?.total??0}.`);
         await backfillMetadataBaselinesWithDb(db);
@@ -71,7 +80,7 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
       }
     })().catch(error=>{if(active)setFailure(error instanceof Error?error.message:"Error TEST");});
     return ()=>{active=false;if(database)void database.closeAsync();};
-  },[size,manga,kitsu]);
+  },[size,manga,kitsu,rangeCheck]);
   if(!fixture)return <OrganizationText>{failure?`Falló SQLite TEST. ${failure}`:"Cargando SQLite TEST…"}</OrganizationText>;
   const {db,item}=fixture;
   const fixtureGuide={validatedContract:query.get("contract")!=="partial",fetch:async (path:string)=>{
@@ -82,10 +91,14 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
       air_date:i===11?"2099-01-01":"2020-01-01",overview:i===1?null:"TEST Sinopsis oculta",runtime:21,still_path:i===0?"/synthetic-still.jpg":null
     }))};
   }};
-  if(show)return <View style={{flex:1}}>
+  if(show)return <View style={{flex:1,paddingTop:top}}>
     {(onExit||kitsu) && <OrganizationButton label="Volver a ficha TEST" onPress={()=>setShow(null)}/>}
     <OrganizationText muted>Corpus TEST · {(kitsu?kitsuFixtureSize(kitsu):size).toLocaleString("es-AR")} unidades</OrganizationText>
-    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} fixtureGuide={fixtureGuide} fixtureKitsu={fixture.kitsu}
+    {rangeCheck&&<OrganizationButton label="Cambiar revisión TEST" onPress={()=>void (async()=>{
+      const {revision}=await state(db,item.id);
+      await saveGranularGroup({ownerId:item.id,id:"00000000-0000-4000-8000-000000009997",kind:"manual",label:"Revisión externa TEST"},revision,db);
+    })()}/>}
+    <GranularScreen database={db} item={item} initialSource={show.source} initialSeason={show.season} initialGroup={show.group} fixtureGuide={fixtureGuide} fixtureKitsu={fixture.kitsu}
       fixtureArtwork={query.get("art")==="closed"?undefined:require("./artwork/estacion.png")}/>
   </View>;
   return <ScrollView style={{flex:1,backgroundColor:theme.global.background}}><View style={{maxWidth:700,width:"100%",alignSelf:"center",padding:16,gap:16}}>
@@ -94,7 +107,7 @@ export default function GranularReview({ onExit, requestedSize }: { onExit?: () 
     <OrganizationText muted>Corpus TEST · {(kitsu?kitsuFixtureSize(kitsu):size).toLocaleString("es-AR")} unidades</OrganizationText>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}><OrganizationButton label="Tema claro TEST" onPress={()=>void setScheme("light")}/><OrganizationButton label="Tema oscuro TEST" onPress={()=>void setScheme("dark")}/></View>
     <OrganizationText muted>Tema TEST: {effectiveScheme==="light"?"claro":"oscuro"}</OrganizationText>
-    <GranularPreview database={db} item={item} onOpen={(source,season)=>setShow({source,season})}/>
+    <GranularPreview database={db} item={item} onOpen={(source,season,group)=>setShow({source,season,group})}/>
     {kitsu&&<OrganizationButton label="Abrir guía Kitsu TEST" onPress={()=>setShow({source:kitsuTestSource,season:0})}/>}
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
       {kitsuScenarios.map((scenario,index)=><OrganizationButton key={scenario} selected={kitsu===scenario}

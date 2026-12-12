@@ -5,9 +5,9 @@ import { consumptionIntent, requestGeneration, type ConsumptionDateMode } from "
 import { GranularEditorialSummary } from "./GranularEditorialSummary";
 import { useGranularDay } from "./useGranularDay";
 import type { ProgressDatabase } from "../../storage/personalProgressRepo";
-import { createRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createRef, useCallback, useEffect, useMemo, useRef, useState, type Context } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ActivityIndicator, FlatList, Image, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
+import { ActivityIndicator, FlatList, Image, Platform, Pressable, ScrollView, Text, View, VirtualizedList, useWindowDimensions, type ImageSourcePropType, type ViewToken } from "react-native";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 import { canonicalChapter, parseProgressPosition, progressEligibility, type ProgressPosition } from "../../core/personalProgress";
 import { civilDateLabel, localCivilDay, partitionGranularSelection, unitAvailability, visibleGuideCoverage } from "../../core/granularCoverage";
@@ -27,7 +27,7 @@ import { posterUrl } from "../../providers/tmdb/tmdbImages";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { admittedImageUrl, providerImagePolicy, KITSU_DEVELOPMENT_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
 import { downloadKitsuInventory, readKitsuInventory, readKitsuWindow, readKitsuWindowWithDb } from "../../storage/kitsuInventory";
-import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, saveGranularNavigation,
+import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, resolveGranularRangeSelection, saveGranularNavigation, saveGranularSource,
   type LocalUnitScope } from "../../storage/granularLocalNavigation";
 
 const wrap = {flexDirection:"row",flexWrap:"wrap",gap:space.sm,alignItems:"center"} as const;
@@ -45,19 +45,41 @@ const filters=[["active","Todas"],["marked","Marcadas"],["pending","Sin marcar"]
 const errorText=(error:unknown)=>error instanceof Error?error.message:"No se pudo completar la operación.";
 const asInteger=(raw:string)=>/^\d+$/.test(raw.trim())?Number(raw):NaN;
 
-export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialSource,initialSeason,fixtureArtwork,onBack,active=true}:{onBack?:()=>void;fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]}) {
+// The bounded inventory owns its scroll metrics instead of inheriting the outer list's.
+const InventoryListContext=(VirtualizedList as unknown as {contextType:Context<unknown>}).contextType;
+
+export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialSource,initialSeason,initialGroup,fixtureArtwork,onBack,active=true}:{onBack?:()=>void;fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;initialGroup?:string|null;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]}) {
   const {theme}=useAppTheme();
   const {width,height,fontScale}=useWindowDimensions();
   const { top, bottom, left, right } = useSafeAreaInsets();
   const [containerWidth,setContainerWidth]=useState<number|null>(null);
   const list = useRef<FlatList<GranularRow>>(null);
+  const visibleAnchor=useRef<string|null>(null);
+  const pendingLayoutAnchor=useRef<{id:string; relative:number; focus:boolean; revision:number; attempts:number; estimated:boolean}|null>(null);
+  const inventoryViewport=useRef<View>(null);
+  const inventoryRows=useRef(new Map<string,View>());
+  const inventoryChecks=useRef(new Map<string,View>());
+  const inventoryOffset=useRef(0);
+  const anchorIntent=useRef(0);
+  const anchorTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
+  useEffect(()=>()=>{if(anchorTimer.current)clearTimeout(anchorTimer.current);},[]);
+  const [usableHeight,setUsableHeight]=useState(height);
+  const onViewableItemsChanged=useRef(({viewableItems}:{viewableItems:ViewToken[]})=>{
+    if(!pendingLayoutAnchor.current&&viewableItems[0])visibleAnchor.current=viewableItems[0].key;
+  }).current;
+  const viewabilityConfig=useRef({itemVisiblePercentThreshold:20}).current;
   const managementTrigger = useRef<View>(null);
   const [groupRemoval, setGroupRemoval] = useState<{id:string;label:string;revision:number}|null>(null);
   const kitsu = kitsuGuideReferences(item);
   const [source,setSource]=useState(()=>kitsu.some(ref=>`kitsu:${ref.externalId}`===initialSource) ||
-    item.providerReferences.some(ref=>ref.provider==="tmdb"&&ref.resourceNamespace==="tv"&&ref.externalId===initialSource)?initialSource!:"manual");
+    item.providerReferences.some(ref=>ref.provider==="tmdb"&&ref.resourceNamespace==="tv"&&ref.externalId===initialSource)||initialSource==="history"?initialSource!:"manual");
   const [season,setSeason]=useState(()=>Number.isInteger(initialSeason)&&initialSeason!>=0&&initialSeason!<=9999?initialSeason!:0);
-  const [group,setGroup]=useState<string|null|undefined>(undefined);
+  const [group,setGroup]=useState<string|null|undefined>(initialGroup);
+  useEffect(()=>{
+    if(!active)return;
+    void saveGranularSource(item.id,{source,season,group:source==="manual"?group:undefined},database)
+      .catch(cause=>setError(errorText(cause)));
+  },[active,item.id,source,season,group,database]);
   const [filter,setFilter]=useState<UnitFilter["status"]|"announced">("active"), [grid,setGrid]=useState(item.medium === "audiovisual" && item.primaryFormat === "tv");
   const [storedScreen,setScreen]=useState<Screen|null>(null), [guide,setGuide]=useState<Guide>(null);
   const [groups,setGroups]=useState<Screen["groups"]>([]);
@@ -75,7 +97,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const [resetCount,setResetCount]=useState(0);
   const [historyCount,setHistoryCount]=useState(0);
   const [downloadFailure,setDownloadFailure]=useState<"refresh"|"continue"|null>(null);
-  const [interval,setInterval]=useState<{plan:Interval;confirmation:IntervalConfirmation;endpoint:string;between?:boolean;error:string|null}|null>(null);
+  const [interval,setInterval]=useState<{plan:Interval;confirmation:IntervalConfirmation;endpoint:string;error:string|null}|null>(null);
   const [error,setError]=useState<string|null>(null), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true);
   const [selected,setSelected]=useState<Record<string,GranularRow>>({});
   const [choice,setChoice]=useState<Confirmation|null>(null);
@@ -191,9 +213,12 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     }
     setPageError(null);setEditingPage(false);setCardDetail(null);setRevealed(null);setFocused(null);
     setReadMessage("Cargando página…");requestedPage.current=value;pagePending.current=true;
+    pendingLayoutAnchor.current=null;visibleAnchor.current=null;
     list.current?.scrollToOffset({offset:0,animated:false});void reload();
   }
   function clearProjection() {
+    pendingLayoutAnchor.current=null;visibleAnchor.current=null;
+    list.current?.scrollToOffset({offset:0,animated:false});
     loadGeneration.current++;
     setCardDetail(null);setRevealed(null);setFocused(null);setRows([]);setScreen(null);setGuide(null);setInventory(null);setMetadata(new Map());setError(null);setLoading(true);
     setPageError(null);setEditingPage(false);pagePending.current=false;displayedPage.current=null;
@@ -238,6 +263,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   }
   function openChoice(values:GranularRow[],marked:boolean,preset=false,revision=screen?.revision,bulk=false){
     if(!screen || loading || !values.length || revision===undefined)return;
+    rememberConfirmationOrigin();
     setEditor(null);setRange(null);setDateMode("none");setDate("");
     const pending={rows:values,marked,revision,scope,guideRevision:screen?.guide?.revision??null,today,preset,bulk,
       local:localScope(screen),done:0,failed:false, dates:new Map(screen.guide?.members.map(row=>[row.unitId,row.airDate]))};
@@ -416,17 +442,26 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     }).catch(()=>{if(active)setPendingEndpoint(null);});
     return ()=>{active=false;};
   },[markedEndpoint,markedEndpointScope,screen,database]);
-  const canMarkInterval=compatible&&(!markedEndpoint||
+  const canMarkInterval=compatible&&selection.length===1&&(!markedEndpoint||
     pendingEndpoint?.id===markedEndpoint&&pendingEndpoint?.revision===screen?.revision);
+  function selectRange(){
+    if(!compatible||selection.length!==2||!screen||selectedRevision.current===undefined)return;
+    const revision=selectedRevision.current;
+    run(async()=>{
+      const resolved=await resolveGranularRangeSelection(localScope(screen),selection.map(row=>row.id),revision,database);
+      if(selectedRevision.current===revision)setSelected(Object.fromEntries(resolved.map(row=>[row.id,row])));
+    });
+  }
   function prepareInterval(){
     if(!canMarkInterval||!screen)return;
+    rememberConfirmationOrigin();
     run(async()=>{
       const plan=await prepareGranularInterval(localScope(screen),selection.map(row=>row.id),rows.map(row=>row.id),database);
       if(plan.revision!==selectedRevision.current)throw Error("Cambió el inventario. Volvé a seleccionar el límite.");
       if(!plan.ids.length){setResult("Todas las unidades de este intervalo ya están marcadas.");return;}
       setResult("");
       setInterval({plan,confirmation:createGranularIntervalConfirmation(plan,database),
-        between:selection.length===2,endpoint:selection.map(unitLabel).join(" y "),error:null});
+        endpoint:unitLabel(selection[0]),error:null});
     });
   }
   function submitInterval(){
@@ -444,6 +479,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   }
   function prepareReset(){
     if(!screen||history)return;
+    rememberConfirmationOrigin();
     run(async()=>{
       const plan=await prepareGranularReset(localScope(screen),rows.map(row=>row.id),database);
       if(plan.revision!==screen.revision)throw Error("Cambió el inventario. Volvé a intentar.");
@@ -594,8 +630,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         <OptionMenu title="Filtros" label={activeFilters.find(([key])=>key===filter)?.[1]??"Todas"} accessibilityLabel="Filtros" icon="chevron-down"
           disabled={busy||!!choice||!!interval} options={activeFilters.map(([key,label])=>({label,selected:filter===key,onPress:()=>switchFilter(key)}))}/>
         <View style={{flexDirection:"row",borderRadius:radius.control,backgroundColor:theme.global.surface}}>
-          <Button icon="list-outline" label="Lista" iconOnly variant="quiet" selected={!grid} onPress={()=>setGrid(false)}/>
-          <Button icon="grid-outline" label="Cuadrícula" iconOnly variant="quiet" selected={grid} onPress={()=>setGrid(true)}/>
+          <Button icon="list-outline" label="Lista" iconOnly variant="quiet" selected={!grid} onPress={()=>changeView(false)}/>
+          <Button icon="grid-outline" label="Cuadrícula" iconOnly variant="quiet" selected={grid} onPress={()=>changeView(true)}/>
         </View>
       </View>
     </View>
@@ -649,15 +685,162 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       {pageError&&<Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{pageError}</Text>}
     </View>:null;
 
+  function measureAnchor(id:string,done:(relative:number)=>void){
+    const row=inventoryRows.current.get(id);
+    if(!row)return;
+    if(Platform.OS==="web"){
+      const node=list.current?.getScrollableNode() as HTMLElement|undefined;
+      const bounds=(row as unknown as HTMLElement).getBoundingClientRect();
+      if(node&&bounds.height>0)done(bounds.top-node.getBoundingClientRect().top);
+      return;
+    }
+    inventoryViewport.current?.measureInWindow((_x,viewportY)=>{
+      row.measureInWindow((_left,rowY,_width,rowHeight)=>{
+        if(rowHeight>0&&Number.isFinite(rowY-viewportY))done(rowY-viewportY);
+      });
+    });
+  }
+  function changeView(value:boolean){
+    if(value===grid)return;
+    let id=focused??visibleAnchor.current;
+    const webViewport=Platform.OS==="web"?list.current?.getScrollableNode() as HTMLElement|undefined:undefined;
+    if(!focused&&webViewport){
+      const viewport=webViewport.getBoundingClientRect();
+      id=rows.find(row=>{
+        const node=inventoryRows.current.get(row.id) as unknown as HTMLElement|undefined;
+        const bounds=node?.getBoundingClientRect();
+        return bounds&&bounds.height>0&&Math.min(bounds.bottom,viewport.bottom)-Math.max(bounds.top,viewport.top)>=bounds.height*0.2;
+      })?.id??id;
+    }
+    const revision=screen?.revision;
+    if(!id||revision===undefined){setGrid(value);return;}
+    const anchorId=id;
+    const generation=loadGeneration.current;
+    const intent=++anchorIntent.current;
+    let applied=false;
+    const apply=(relative:number)=>{
+      if(applied||generation!==loadGeneration.current||intent!==anchorIntent.current)return;
+      applied=true;
+      if(anchorTimer.current){clearTimeout(anchorTimer.current);anchorTimer.current=null;}
+      pendingLayoutAnchor.current={id:anchorId,relative,focus:focused===anchorId,revision,attempts:0,estimated:false};
+      setGrid(value);
+    };
+    measureAnchor(anchorId,apply);
+    setTimeout(()=>apply(0),80);
+  }
+  function cancelLayoutAnchor(){
+    anchorIntent.current++;
+    pendingLayoutAnchor.current=null;
+  }
+  function restoreLayoutAnchor(){
+    const anchor=pendingLayoutAnchor.current;
+    if(!anchor||anchorTimer.current)return;
+    const index=rows.findIndex(row=>row.id===anchor.id);
+    if(screen?.revision!==anchor.revision||index<0){pendingLayoutAnchor.current=null;return;}
+    if(anchor.attempts++>=16){pendingLayoutAnchor.current=null;return;}
+    const retry=()=>{
+      if(anchorTimer.current)return;
+      anchorTimer.current=setTimeout(()=>{
+        anchorTimer.current=null;
+        if(pendingLayoutAnchor.current===anchor)restoreLayoutAnchor();
+      },50);
+    };
+    if(!inventoryRows.current.has(anchor.id)){
+      if(!anchor.estimated){
+        anchor.estimated=true;
+        list.current?.scrollToIndex({index:Math.floor(index/columns),animated:false});
+      }
+      retry();
+      return;
+    }
+    measureAnchor(anchor.id,relative=>{
+      if(pendingLayoutAnchor.current!==anchor||anchor.revision!==screen?.revision)return;
+      const delta=relative-anchor.relative;
+      const webNode=Platform.OS==="web"?list.current?.getScrollableNode() as HTMLElement|undefined:undefined;
+      const offset=webNode?.scrollTop??inventoryOffset.current;
+      if(Math.abs(delta)<=3||offset+delta<0){
+        pendingLayoutAnchor.current=null;
+        visibleAnchor.current=anchor.id;
+        if(anchor.focus)inventoryChecks.current.get(anchor.id)?.focus();
+        return;
+      }
+      list.current?.scrollToOffset({offset:Math.max(0,offset+delta),animated:false});
+    });
+    retry();
+  }
+  useEffect(()=>{
+    if(pendingLayoutAnchor.current&&pendingLayoutAnchor.current.revision!==screen?.revision)pendingLayoutAnchor.current=null;
+  },[screen?.revision]);
+  const trackingWidth=Math.max(0,Math.min(viewportWidth,containerWidth??viewportWidth,1040)-space.md*2);
   const selectionCount = Object.keys(selected).length;
   const rowMenus=useMemo(()=>new Map(storedRows.map(row=>[row.id,createRef<View>()])),[storedRows]);
-  return <View onLayout={event=>setContainerWidth(event.nativeEvent.layout.width-left-right)}
+  const confirmButton=useRef<View>(null);
+  const dismissButton=useRef<View>(null);
+  const screenRoot=useRef<View>(null);
+  const returnFocus=useRef<HTMLElement|null>(null);
+  function rememberConfirmationOrigin(){
+    if(Platform.OS==="web"&&document.activeElement instanceof HTMLElement&&document.activeElement!==document.body)
+      returnFocus.current=document.activeElement;
+  }
+  const confirming=!!(choice||interval);
+  function dismissConfirmation(){
+    if(busy&&!interval?.error&&!choice?.failed)return;
+    setChoice(null);
+    setInterval(null);
+  }
+  useEffect(()=>{
+    if(!confirming||Platform.OS!=="web")return;
+    const frame=requestAnimationFrame(()=>{
+      const action=confirmButton.current as unknown as HTMLElement|null;
+      if(action&&!action.hasAttribute("disabled"))confirmButton.current?.focus();
+      else dismissButton.current?.focus();
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[confirming]);
+  useEffect(()=>{
+    if(confirming||busy||loading||Platform.OS!=="web"||!returnFocus.current)return;
+    const frame=requestAnimationFrame(()=>{
+      const origin=returnFocus.current;
+      returnFocus.current=null;
+      const activeElement=document.activeElement;
+      if(activeElement&&activeElement!==document.body&&activeElement!==origin)return;
+      const label=origin?.getAttribute("aria-label");
+      const root=screenRoot.current as unknown as HTMLElement|null;
+      const replacement=label&&root?Array.from(root.querySelectorAll<HTMLElement>("[aria-label]"))
+        .find(node=>node.getAttribute("aria-label")===label&&!node.hasAttribute("disabled")):undefined;
+      const target=origin?.isConnected&&!origin.hasAttribute("disabled")?origin:
+        replacement??(list.current?.getScrollableNode() as HTMLElement|undefined);
+      target?.focus({preventScroll:true});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[confirming,busy,loading]);
+  return <View ref={screenRoot} onLayout={({nativeEvent:{layout}})=>{
+      setContainerWidth(layout.width-left-right);
+      setUsableHeight(layout.height-(onBack?top:0)-bottom);
+    }}
     style={{ flex: 1, backgroundColor: theme.global.background, paddingBottom: bottom,paddingTop:onBack?top:0,paddingLeft:left,paddingRight:right }}>
-  {/* B.1 will move the inventory into its own bounded scrolling region. */}
-  <FlatList ref={list} key={columns} style={{flex:1,backgroundColor:theme.global.background}}
-    contentContainerStyle={{padding:space.md,gap:space.md,width:"100%",maxWidth:1040,alignSelf:"center"}}
+  <FlatList<never> testID="granular-general-scroll" accessibilityLabel="Página de seguimiento"
+    focusable={Platform.OS==="web"} nestedScrollEnabled style={{flex:1,minHeight:0}} data={[]} renderItem={()=>null}
+    keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:space.md}}
+    ListHeaderComponent={<>
+      <View style={{padding:space.md,width:"100%",maxWidth:1040,alignSelf:"center"}}>{header}</View>
+      <InventoryListContext.Provider value={null}>
+<View ref={inventoryViewport} collapsable={false} style={{width:trackingWidth,alignSelf:"center",maxHeight:Math.max(120,Math.min(520,usableHeight*0.48))}}><FlatList ref={list} key={`${grid}:${columns}`} testID="granular-inventory-scroll" accessibilityLabel="Inventario de seguimiento"
+    focusable={Platform.OS==="web"} nestedScrollEnabled
+    style={{flexGrow:0,flexShrink:1,backgroundColor:theme.global.background}}
+    onViewableItemsChanged={onViewableItemsChanged} viewabilityConfig={viewabilityConfig}
+    onLayout={restoreLayoutAnchor}
+    onContentSizeChange={restoreLayoutAnchor}
+    onScroll={event=>{inventoryOffset.current=event.nativeEvent.contentOffset.y;}}
+    scrollEventThrottle={16}
+    onScrollBeginDrag={cancelLayoutAnchor}
+    {...(Platform.OS==="web"?{onWheel:cancelLayoutAnchor,onPointerDown:cancelLayoutAnchor}:{})}
+    onScrollToIndexFailed={({index,averageItemLength})=>{
+      if(pendingLayoutAnchor.current)list.current?.scrollToOffset({offset:index*averageItemLength,animated:false});
+    }}
+    contentContainerStyle={{paddingVertical:space.md,gap:space.md}}
     data={rows} numColumns={columns} keyExtractor={row=>row.id} initialNumToRender={8} maxToRenderPerBatch={8} windowSize={5}
-    keyboardShouldPersistTaps="handled" ListHeaderComponent={header}
+    keyboardShouldPersistTaps="handled"
     ListEmptyComponent={loading?null:<Label muted>{query.trim()?"Sin coincidencias en el inventario local.":"No hay unidades en este alcance."}</Label>}
     renderItem={({item:row})=>{
       const member=memberById.get(row.id), kitsuMember=metadata.get(row.id), heading=unitLabel(row);
@@ -701,7 +884,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       const actions=<View style={{...wrap,gap:0,flexShrink:0}}>
         {(canReveal||!!label)&&<Button icon="information-circle-outline" iconOnly variant="quiet"
           label={`${open?"Ocultar detalles de":"Información de"} ${heading}`} onPress={revealDetails}/>}
-        <Pressable accessibilityRole="checkbox" accessibilityLabel={`${picked?"Deseleccionar":"Seleccionar"} ${heading}`}
+        <Pressable ref={node=>{if(node)inventoryChecks.current.set(row.id,node);else inventoryChecks.current.delete(row.id);}}
+          accessibilityRole="checkbox" accessibilityLabel={`${picked?"Deseleccionar":"Seleccionar"} ${heading}`}
           accessibilityHint={label??undefined} accessibilityState={{checked:picked,disabled}} disabled={disabled} focusable={!disabled}
           onFocus={()=>setFocused(row.id)} onBlur={()=>setFocused(null)} onPress={()=>toggleSelection(row)}
           style={({pressed})=>({height:44,width:44,alignItems:"center",justifyContent:"center",borderRadius:radius.control,
@@ -712,7 +896,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
           variant="quiet" iconOnly accessibilityLabel={`Opciones de ${heading}`} options={options}/>}
       </View>;
       const horizontal=!grid&&fontScale<1.5;
-      return <View testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
+      return <View ref={node=>{if(node)inventoryRows.current.set(row.id,node);else inventoryRows.current.delete(row.id);}}
+        collapsable={false} testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
         <View style={{height:grid?((kitsuScope||scope?128:100)*Math.max(fontScale,1)+(usefulWidth/columns<220?90:50)):undefined,
           flexDirection:horizontal?"row":"column",alignItems:horizontal?"center":"stretch",padding:space.sm,
           borderRadius:radius.card,borderWidth:1,
@@ -742,8 +927,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
           </View>}
         </View>
       </View>;
-    }}/>
-    {pager}
+    }}/></View>
+      </InventoryListContext.Provider>
+      {pager}
+    </>}/>
     <ActionPanel centered triggerRef={rowMenus.get(cardDetail?.id??"")??managementTrigger} title={cardDetail?.heading??"Episodio"} visible={!!cardDetail} onClose={()=>setCardDetail(null)}>
       {cardDetail?.title&&<Label>{cardDetail.title}</Label>}
       {cardDetail?.image&&<Image accessibilityLabel={`Imagen de ${cardDetail.heading}`} source={fixtureArtwork??{uri:cardDetail.image}}
@@ -758,13 +945,21 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         if(group===groupRemoval.id)switchGroup(null);
         setResult("Grupo eliminado. Las unidades se conservan en Sin grupo.");
       }}/>
-    {(choice||interval)&&<View testID="granular-confirmation-bar" style={{maxHeight:height*0.48,padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,
+    {(choice||interval)&&<View testID="granular-confirmation-bar"
+      {...(Platform.OS==="web"?{onKeyDown:(event:{key:string;preventDefault():void;stopPropagation():void})=>{
+        if(event.key!=="Escape")return;
+        event.preventDefault();
+        event.stopPropagation();
+        dismissConfirmation();
+      }}:{})}
+      onAccessibilityEscape={dismissConfirmation}
+      style={{maxHeight:Math.max(100,usableHeight*0.55),flexShrink:0,width:trackingWidth,maxWidth:1016,alignSelf:"center",padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,
       borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
-      <View style={{width:"100%",maxWidth:1040,alignSelf:"center",flexShrink:1,gap:space.sm,
+      <View style={{width:"100%",maxWidth:1040,alignSelf:"center",flexShrink:1,minHeight:0,gap:space.sm,
         flexDirection:wide?"row":"column",alignItems:wide?"flex-end":"stretch"}}>
-      <ScrollView style={{flexShrink:1}} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:space.xs}}>
-        <Label heading>{interval?.plan.reset?"Desmarcar todos":interval?.between?"Marcar rango":interval?"Marcar hasta aquí":choice?.marked?"Confirmar marcado":"Confirmar desmarcado"}</Label>
-        <Label>{scopeLabel}{manual?` · ${affectedGroupLabel}`:""}{interval?.endpoint?` · ${interval.between?"Entre":"Hasta"} ${interval.endpoint}`:""}</Label>
+      <ScrollView style={{flexShrink:1,minHeight:0}} testID="granular-confirmation-details" keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:space.xs}}>
+        <Label heading>{interval?.plan.reset?"Desmarcar todos":interval?"Marcar hasta aquí":choice?.marked?"Confirmar marcado":"Confirmar desmarcado"}</Label>
+        <Label>{scopeLabel}{manual?` · ${affectedGroupLabel}`:""}{interval?.endpoint?` · Hasta ${interval.endpoint}`:""}</Label>
         {interval&&intervalStatus&&<>
           <Label>{interval.plan.ids.length} {interval.plan.reset?"marcas a quitar":"marcas nuevas"}</Label>
           {interval.plan.reset&&<Label muted>También se quitarán sus fechas de consumo.</Label>}
@@ -791,20 +986,25 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         </>}
       </ScrollView>
       <View style={{...wrap,flexShrink:0}}>
-        <Button label="Confirmar" variant="primary" disabled={busy||!!interval?.error||!!choice?.failed||
+        <Button label="Confirmar" buttonRef={confirmButton} variant="primary" disabled={busy||!!interval?.error||!!choice?.failed||
           (interval ? !interval.plan.ids.length : !changedUnits.length)} onPress={interval?submitInterval:submitChoice}/>
-        <Button label={interval?.error||choice?.failed?"Cerrar confirmación":"Cancelar"} disabled={busy} onPress={()=>{setChoice(null);setInterval(null);}}/>
+        <Button buttonRef={dismissButton} key={interval?.error||choice?.failed?"dismiss-result":"cancel-confirmation"}
+          label={interval?.error||choice?.failed?"Cerrar confirmación":"Cancelar"}
+          disabled={busy&&!interval?.error&&!choice?.failed} onPress={dismissConfirmation}/>
       </View>
       </View>
     </View>}
-    {selectionCount>0 && !choice && !interval && <View style={{padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,width:"96%",maxWidth:960,alignSelf:"center",borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
+    {selectionCount>0 && !choice && !interval && <View style={{padding:space.sm,margin:space.sm,borderWidth:1,borderRadius:radius.card,width:trackingWidth,maxWidth:1016,alignSelf:"center",borderColor:theme.global.border,backgroundColor:theme.global.surface}}>
       <View style={wrap}>
         <Text accessibilityLiveRegion="polite" style={{color:theme.global.textPrimary}}>{selectionCount} {selectionCount===1?"seleccionada":"seleccionadas"}</Text>
         <Button label={Object.values(selected).some(row=>row.marked!==1)?"Marcar selección":"Editar fechas de la selección"} disabled={busy||!enabled||!screen||loading}
-          onPress={()=>openChoice(Object.values(selected),true,false,selectedRevision.current,true)}/>
+          onPress={()=>openChoice(selection.some(row=>row.marked!==1)?selection.filter(row=>row.marked!==1):selection,true,false,selectedRevision.current,true)}/>
         {Object.values(selected).some(row=>row.marked===1)&&<Button label="Desmarcar selección" disabled={busy||!enabled||!screen||loading}
           onPress={()=>openChoice(Object.values(selected),false,false,selectedRevision.current,true)}/>}
-        {canMarkInterval&&enabled&&<Button label={selection.length===2?"Marcar rango":"Marcar hasta aquí"} disabled={busy||!screen||loading} onPress={prepareInterval}/>}
+        {compatible&&selection.length===2&&enabled&&<Button label="Seleccionar rango" disabled={busy||!screen||loading} onPress={selectRange}/>}
+        {selection.some(row=>row.marked===1)&&selection.some(row=>row.marked!==1)&&<Button label="Editar fechas de la selección"
+          disabled={busy||!enabled||!screen||loading} onPress={()=>openChoice(selection.filter(row=>row.marked===1),true,false,selectedRevision.current,true)}/>}
+        {canMarkInterval&&enabled&&<Button label="Marcar hasta aquí" disabled={busy||!screen||loading} onPress={prepareInterval}/>}
         <Button label="Limpiar selección" disabled={busy} variant="quiet" onPress={()=>setSelected({})}/>
       </View>
     </View>}

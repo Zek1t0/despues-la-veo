@@ -17,7 +17,7 @@ import { OrganizationText } from "../../../src/components/organization/Organizat
 import { space } from "../../../src/theme/presentation";
 
 export default function UnitRoute() {
-  const { id,source,season }=useLocalSearchParams<{id:string;source?:string;season?:string}>();
+  const { id,source,season,group }=useLocalSearchParams<{id:string;source?:string;season?:string;group?:string}>();
   const {theme}=useAppTheme();
   const router=useRouter();
   const focused=useIsFocused();
@@ -38,7 +38,7 @@ export default function UnitRoute() {
     <SensitiveContentNotice pending={!ready} error={error} onRetry={retry} onReveal={()=>setRevealed(access)}
       onBack={()=>router.canGoBack()?router.back():router.replace("/biblioteca")} />
   </>;
-  if (item?.id===id && item) return <><Stack.Screen options={{title:granularHeading(item),headerShown:false}} /><GranularScreen key={id} item={item} active={focused} onBack={()=>router.canGoBack()?router.back():router.replace({pathname:"/title/[id]",params:{id}})} initialSource={source} initialSeason={Number(season)}/></>;
+  if (item?.id===id && item) return <><Stack.Screen options={{title:granularHeading(item),headerShown:false}} /><GranularScreen key={id} item={item} active={focused} onBack={()=>router.canGoBack()?router.back():router.replace({pathname:"/title/[id]",params:{id}})} initialSource={source} initialSeason={Number(season)} initialGroup={group==="ungrouped"?null:group}/></>;
   return <View style={{flex:1,padding:space.lg,backgroundColor:theme.global.background}}>
     <Stack.Screen options={{title:"Seguimiento"}} />
     <OrganizationText>{item===null?"Título no disponible.":"Cargando título…"}</OrganizationText>

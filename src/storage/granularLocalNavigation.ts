@@ -1,6 +1,7 @@
 import { canonicalChapter } from "../core/personalProgress";
 import { granularUuid } from "../core/granularTracking";
 import { guideEvidenceCurrent, localCivilDay, partitionGranularSelection } from "../core/granularCoverage";
+import { publishLibraryInvalidation } from "./libraryInvalidation";
 import { initDb } from "./db";
 import { setGranularDecisions, state, type GranularRow } from "./granularRepo";
 import type { ProgressDatabase, ProgressWriteDb } from "./personalProgressRepo";
@@ -99,6 +100,32 @@ export async function saveGranularNavigation(scope: LocalUnitScope, anchor: stri
       ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`,
       preferenceKey(scope), JSON.stringify({ anchor, page }), Date.now());
   });
+}
+
+export type GranularSourcePreference = { source: string; season: number; group?: string | null };
+
+const sourceKey=(ownerId:string)=>"granular.source:"+JSON.stringify(ownerId);
+
+export async function readGranularSource(ownerId:string,database?:ProgressDatabase):Promise<GranularSourcePreference|null>{
+  return runSerializedStorageMutation(async()=>{
+    const db=database??await initDb();
+    const row=await db.getFirstAsync<{value:string}>("SELECT value FROM app_preferences WHERE key=?",sourceKey(ownerId));
+    try{
+      const value=JSON.parse(row?.value??"null");
+      return value&&typeof value.source==="string"&&Number.isInteger(value.season)&&value.season>=0&&value.season<=9999&&
+        (value.group===undefined||value.group===null||typeof value.group==="string")?value:null;
+    }catch{return null;}
+  });
+}
+
+export async function saveGranularSource(ownerId:string,value:GranularSourcePreference,database?:ProgressDatabase){
+  const changed=await runSerializedStorageMutation(async()=>{
+    const db=database??await initDb();
+    return db.runAsync(`INSERT INTO app_preferences VALUES(?,?,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at
+      WHERE app_preferences.value<>excluded.value`,sourceKey(ownerId),JSON.stringify(value),Date.now());
+  });
+  if(changed.changes)publishLibraryInvalidation([ownerId]);
 }
 
 export async function readLocalUnitPage(scope: LocalUnitScope, filter: LocalUnitFilter, limit: number,
@@ -203,7 +230,7 @@ type Interval = Readonly<{ scope: LocalUnitScope; revision: number; ids: readonl
   hidden: number; excluded: number; partial: boolean; reset?: true }>;
 
 async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly string[], visible: readonly string[],
-  database?: ProgressDatabase, now = Date.now(), previewOnly = false) {
+  database?: ProgressDatabase, now = Date.now(), previewOnly = false, selectionRevision?: number) {
   if (scope.source === "history") throw Error("Marcar hasta aquí no está disponible para unidades históricas.");
   if (selected.length < 1 || selected.length > 2 || new Set(selected).size !== selected.length) throw Error("Seleccioná uno o dos límites distintos.");
   const endpoints = selected.map(granularUuid);
@@ -211,6 +238,7 @@ async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly
     const db = database ?? await initDb();
     let result!: Interval;
     let hasPending = false;
+    let provisional: GranularRow[] = [];
     await db.withTransactionAsync(async () => {
       const { revision } = await state(db, scope.ownerId);
       const q = selection(scope, {});
@@ -230,6 +258,13 @@ async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly
       const compare = (operator: ">=" | "<=") => `AND (${tuple.join(",")})${operator}(${tuple.map(()=>"?").join(",")})`;
       const boundary = `${compare("<=")} ${lower?compare(">="):""}`;
       const args = [...range.values,...valuesFor(upper),...(lower?valuesFor(lower):[])];
+      if (selectionRevision !== undefined) {
+        if (revision !== selectionRevision) throw Error("Cambió el inventario. Volvé a seleccionar los límites.");
+        provisional = await db.getAllAsync<GranularRow>(
+          `SELECT u.*,d.marked,d.consumed_on,d.revision,d.updated_at ${range.from} ${boundary}
+            AND u.retired=0 ORDER BY ${range.order}`, ...args);
+        return;
+      }
       if (previewOnly) {
         const pending = await db.getFirstAsync<{found:number}>(`SELECT 1 AS found ${range.from} ${boundary}
           AND u.retired=0 AND COALESCE(d.marked,0)=0 LIMIT 1`,...args);
@@ -251,13 +286,20 @@ async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly
       result = Object.freeze({ scope: Object.freeze({ ...rangeScope }), revision, ids: Object.freeze(ids.map(unit => Object.freeze(unit))),
         hidden: ids.filter(unit => !shown.has(unit.unitId)).length, excluded: rows.length - ids.length, partial });
     });
-    return {plan:result,hasPending};
+    return {plan:result,hasPending,provisional};
   });
 }
 
 export async function prepareGranularInterval(scope: LocalUnitScope, selected: readonly string[], visible: readonly string[],
   database?: ProgressDatabase, now = Date.now()): Promise<Interval> {
   return (await resolveGranularInterval(scope,selected,visible,database,now)).plan;
+}
+
+export async function resolveGranularRangeSelection(scope: LocalUnitScope, endpoints: readonly string[],
+  revision: number, database?: ProgressDatabase) {
+  if (endpoints.length !== 2) throw Error("Seleccioná dos límites distintos.");
+  const {provisional} = await resolveGranularInterval(scope,endpoints,[],database,Date.now(),false,revision);
+  return provisional;
 }
 
 export async function hasPendingGranularInterval(scope: LocalUnitScope, selected: readonly string[], database?: ProgressDatabase) {

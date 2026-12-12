@@ -1,8 +1,5 @@
 import { useEffect, useState } from "react";
-import { View } from "react-native";
-import { useAppTheme } from "../../theme/AppThemeProvider";
-import { space } from "../../theme/presentation";
-import { civilDateLabel } from "../../core/granularCoverage";
+import { civilDateLabel, editorialClock, visibleGuideCoverage } from "../../core/granularCoverage";
 import { useGranularDay } from "./useGranularDay";
 import { useRouter } from "expo-router";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
@@ -11,12 +8,14 @@ import { progressPositionLabel } from "../../core/personalProgressPresentation";
 import type { GranularRow } from "../../storage/granularRepo";
 import type { ProgressDatabase } from "../../storage/personalProgressRepo";
 import { readGranularScreen } from "../../storage/granularPresentationRepo";
+import { readGranularGuide } from "../../storage/granularInventory";
 import { observeLibraryProjection } from "../../storage/libraryInvalidation";
 import { OrganizationButton, OrganizationError, OrganizationText } from "../organization/OrganizationUI";
 import { GranularEditorialSummary } from "./GranularEditorialSummary";
 import { ObservedPersonalProgress } from "../progress/ObservedPersonalProgress";
 import { parseEditorialEpisode } from "../../core/editorialEpisode";
 import { readKitsuInventory } from "../../storage/kitsuInventory";
+import { readGranularSource, readLocalUnitPage, type GranularSourcePreference } from "../../storage/granularLocalNavigation";
 
 export function kitsuGuideReferences(item: SavedTitleWithProviderReferences) {
   return item.medium === "audiovisual" && item.contentFamily === "anime" && progressEligibility(item) !== "none"
@@ -40,77 +39,75 @@ export function unitLabel(row: Pick<GranularRow, "coordinate">) {
   return coordinate ? progressPositionLabel(coordinate,true) : "";
 }
 
+async function readPreview(item:SavedTitleWithProviderReferences,database?:ProgressDatabase){
+  const saved=await readGranularSource(item.id,database);
+  if(saved?.source.startsWith("kitsu:")&&kitsuGuideReferences(item).some(ref=>`kitsu:${ref.externalId}`===saved.source)){
+    const inventory=await readKitsuInventory({ownerId:item.id,animeId:saved.source.slice(6)},database);
+    const upcoming=inventory.evidence&&!inventory.stale&&inventory.past+inventory.currentDay+inventory.future>0?inventory.future:undefined;
+    return {scope:saved,label:"Guía Kitsu",count:inventory.marked,known:inventory.durable,upcoming,next:inventory.next,
+      boundary:inventory.nextEvidenceChange,status:inventory.stale?"Información vencida":{
+        unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",empty:"Consulta sin episodios",
+      }[inventory.coverage]};
+  }
+  if(saved&&item.providerReferences.some(ref=>ref.provider==="tmdb"&&ref.resourceNamespace==="tv"&&ref.externalId===saved.source)){
+    const guideScope={ownerId:item.id,seriesId:saved.source,season:saved.season,language:"es-AR"};
+    const cached=await readGranularGuide(guideScope,database);
+    const index=cached?.index??[];
+    const season=index.length&&!index.some(entry=>entry.number===saved.season)?index[0].number:saved.season;
+    const data=await readGranularScreen(item.id,{...guideScope,season},database);
+    const guide=data.guide;
+    const clock=editorialClock(new Date(),guide?.indexCheckedAt,guide?.checkedAt);
+    const coverage=guide?visibleGuideCoverage(guide,season,clock):null;
+    return {scope:{source:saved.source,season},label:season?`TMDB · Temporada ${season}`:"TMDB · Especiales",
+      count:guide?.members.filter(row=>row.marked&&!row.retired).length,known:guide?.members.filter(row=>!row.retired).length,
+      status:coverage?.caption,showKnownProgress:false,
+      coverage:coverage?.denominator!=null&&coverage.percent!=null?{count:coverage.counted,denominator:coverage.denominator,percent:coverage.percent}:undefined};
+  }
+  if(saved?.source==="history"){
+    const scope={ownerId:item.id,source:"history"} as const;
+    const known=(await readLocalUnitPage(scope,{status:"active"},1,1,database)).total;
+    if(known>0)return {scope:saved,label:"Unidades históricas",known,count:(await readLocalUnitPage(scope,{status:"marked"},1,1,database)).total};
+  }
+  let group=saved?.source==="manual"?saved.group:undefined;
+  let data=await readGranularScreen(item.id,null,database,Date.now(),group);
+  const label=data.groups.find(row=>row.id===group)?.label;
+  if(typeof group==="string"&&!label){group=undefined;data=await readGranularScreen(item.id,null,database);}
+  return {scope:{source:"manual",season:0,group},label:label?`Tu lista · ${label}`:group===null?"Tu lista · Sin grupo":"Tu lista",
+    count:data.manual.marked,known:data.manual.total};
+}
+
 export function GranularPreview({ item, isolated = false, database, onOpen, active = true }: {
   item: SavedTitleWithProviderReferences; isolated?:boolean; active?:boolean; database?:ProgressDatabase;
-  onOpen?:(source:string,season:number)=>void;
+  onOpen?:(source:string,season:number,group?:string|null)=>void;
 }) {
   const router=useRouter();
-  const {theme}=useAppTheme();
   const eligible=granularTitleEligible(item);
-  const [read,setRead]=useState<Awaited<ReturnType<typeof readGranularScreen>>|null>(null);
-  const [guides,setGuides]=useState<{id:string; inventory:Awaited<ReturnType<typeof readKitsuInventory>>}[]>([]);
-  const kitsuKey=kitsuGuideReferences(item).map(ref=>ref.externalId).join(",");
-  const boundary=guides.reduce<number|undefined>((earliest,{inventory})=>{
-    const next=inventory.nextEvidenceChange;
-    return next==null?earliest:Math.min(earliest??next,next);
-  },undefined);
-  const {day,boundaryPassed}=useGranularDay(undefined,undefined,boundary);
+  const [projection,setProjection]=useState<{ownerId:string;summary:Awaited<ReturnType<typeof readPreview>>}|null>(null);
+  const summary=projection?.ownerId===item.id?projection.summary:null;
+  const {day,boundaryPassed}=useGranularDay(undefined,undefined,summary?.boundary);
   const [failed,setFailed]=useState(false);
   const [retry,setRetry]=useState(0);
   useEffect(()=>{
-    if (!eligible || isolated) return;
-    return observeLibraryProjection(async()=>({
-      data:await readGranularScreen(item.id,null,database),
-      guides:await Promise.all(kitsuKey.split(",").filter(Boolean).map(async id=>{
-        const inventory=await readKitsuInventory({ownerId:item.id,animeId:id},database);
-        return {id,inventory};
-      })),
-    }), ({data,guides})=>{setRead(data);setGuides(guides);setFailed(false);},ids=>ids.includes(item.id),()=>{setRead(null);setFailed(true);},true);
-  },[eligible,isolated,item.id,database,retry,kitsuKey,day,boundaryPassed]);
-  if (!eligible || isolated) return null;
+    if(!eligible||isolated||!active)return;
+    return observeLibraryProjection(()=>readPreview(item,database),value=>{setProjection({ownerId:item.id,summary:value});setFailed(false);},
+      ids=>ids.includes(item.id),()=>{setProjection(null);setFailed(true);},true);
+  },[eligible,isolated,active,item,database,retry,day,boundaryPassed]);
+  if(!eligible||isolated)return null;
   const heading=granularHeading(item);
-  const link=<OrganizationButton label={`Ver ${heading.toLowerCase()}`} icon="chevron-forward" variant="link"
-    onPress={()=>onOpen?onOpen("manual",0):router.push({pathname:"/title/[id]/units",params:{id:item.id}})} />;
-  if (!read) return <>
-    {failed ? <OrganizationError error="No se pudo leer el inventario." retry={()=>setRetry(value=>value+1)}/> :
+  const open=({source,season,group}:GranularSourcePreference)=>onOpen?onOpen(source,season,group):
+    router.push({pathname:"/title/[id]/units",params:{id:item.id,source,season:String(season),...(group!==undefined?{group:group??"ungrouped"}:{})}});
+  const link=<OrganizationButton label={`Ver ${heading.toLowerCase()}`} icon="chevron-forward" variant="primary" stretch
+    onPress={()=>open(summary?.scope??{source:"manual",season:0})}/>;
+  if(!summary)return <>
+    {failed?<OrganizationError error="No se pudo leer el inventario." retry={()=>setRetry(value=>value+1)}/>:
       <OrganizationText muted>Cargando inventario…</OrganizationText>}
     {link}
   </>;
-  const reading=item.medium!=="audiovisual";
-  const available=guides.filter(({inventory})=>inventory.evidence||inventory.durable>0);
-  const openGuide=(id:string)=>onOpen?onOpen(`kitsu:${id}`,0):router.push({pathname:"/title/[id]/units",params:{id:item.id,source:`kitsu:${id}`}});
-  const cursor=<ObservedPersonalProgress itemId={item.id} classification={item} database={database} active={active}/>;
-  const otherGuides=guides.filter(guide=>!available.includes(guide)).map(({id})=>
-    <OrganizationButton key={id} label="Ver Guía Kitsu" variant="link" onPress={()=>openGuide(id)}/>);
-  if (!available.length) return <GranularEditorialSummary variant="compact" source={heading} count={read.manual.marked}
-    known={read.manual.total} reading={reading} status="Tu lista">
+  return <GranularEditorialSummary variant="compact" source={summary.label} reading={item.medium!=="audiovisual"}
+    count={summary.count} known={summary.known} upcoming={boundaryPassed?undefined:summary.upcoming}
+    coverage={summary.coverage} showKnownProgress={summary.showKnownProgress}
+    status={summary.status} next={!boundaryPassed&&summary.next?<OrganizationText muted>Próxima emisión prevista · {civilDateLabel(summary.next)}</OrganizationText>:undefined}>
     {link}
-    {otherGuides}
-    {cursor}
+    <ObservedPersonalProgress itemId={item.id} classification={item} database={database} active={active} quickAdvance={false}/>
   </GranularEditorialSummary>;
-
-  return <View style={{gap:space.sm}}>
-    <OrganizationText heading>{heading}</OrganizationText>
-    {available.map(({id,inventory},index)=>{
-      const fresh=!!inventory.evidence&&!inventory.stale&&!boundaryPassed;
-      const upcoming=fresh&&inventory.past+inventory.currentDay+inventory.future>0?inventory.future:undefined;
-      const status=inventory.stale?"Información vencida":{
-        unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",empty:"Consulta sin episodios",
-      }[inventory.coverage];
-      return <GranularEditorialSummary key={id} variant="compact" source={available.length===1?"Guía Kitsu":`Guía Kitsu ${index+1}`}
-        count={inventory.marked} known={inventory.durable} upcoming={upcoming} reading={reading} status={status}
-        next={fresh&&inventory.next&&<OrganizationText muted>Próxima emisión prevista · {civilDateLabel(inventory.next)}</OrganizationText>}>
-        <OrganizationButton label={`Ver ${heading.toLowerCase()}`} icon="chevron-forward" variant="primary" stretch onPress={()=>openGuide(id)}/>
-        {index===available.length-1&&<>
-          <View style={{borderTopWidth:1,borderColor:theme.global.border,paddingTop:space.xs}}>
-            <OrganizationButton label={`Tu lista · ${read.manual.marked} de ${read.manual.total} ${reading?"leídos":"vistos"}`}
-              icon="chevron-forward" variant="link" stretch
-              onPress={()=>onOpen?onOpen("manual",0):router.push({pathname:"/title/[id]/units",params:{id:item.id}})}/>
-          </View>
-          {otherGuides}
-          {cursor}
-        </>}
-      </GranularEditorialSummary>;
-    })}
-  </View>;
 }
