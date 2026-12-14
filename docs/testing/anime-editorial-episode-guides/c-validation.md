@@ -247,3 +247,9 @@ El botón TEST de 500 unidades existente se incorpora al patch. `MediaReview` re
 El SDK Emulator no enumeró AVD. Se encontró el ejecutable de BlueStacks, sin instancia o configuración descartable verificable en las rutas consultadas. ADB enumeró únicamente un teléfono físico. La ejecución del APK, importación v12, lectura local, gate y exclusión de MediaReview en Android siguen pendientes. No se instaló el APK ni se modificaron datos. C.5 y 4.4 compartirán un recorrido en almacenamiento descartable. C.6 queda preparada con la aprobación y el patch acumulado desde `1c7fff2f10da5b6a2646dd3e7a5c804f6b2e90e2`; su cierre requiere C.5 y verificar el checkpoint publicado.
 
 OpenSpec queda en **38/43**. Permanecen abiertas C.5, C.6, 4.3, 4.4 y 4.6.
+
+## Cierre de desarrollo · 14 de diciembre de 2026
+
+La revisión externa definitiva aprobó C-R01–C-R05 y el usuario aceptó el rendimiento. El checkpoint C `e0738c196337717cb62cf2c46938b12297a21dcc` coincide con HEAD, upstream y la rama consultada directamente en origin.
+
+C.5 queda cerrada para desarrollo con la prueba Web de producción, los gates y la evidencia de compilación, firma e integridad del APK. La ejecución del APK queda diferida por decisión del usuario y es [obligatoria antes de distribución pública](s4-validation.md#requisito-obligatorio-antes-de-distribución-pública). C.6 queda cerrada con C.5 bajo el criterio actualizado, el checkpoint publicado, el diff revisado y las mediciones conservadas. Las trazas físicas siguen siendo muestras orientativas de desarrollo.

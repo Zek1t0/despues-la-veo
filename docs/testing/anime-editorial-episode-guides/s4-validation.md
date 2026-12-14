@@ -76,3 +76,24 @@ Chrome también ejecutó la exportación Web de producción. Tras importar un Ba
 La compilación Android `assembleRelease` con MediaReview deshabilitado finalizó correctamente. El primer intento offline carecía de `lint-gradle:31.11.0`. El reintento con red completó también lint y empaquetado. El APK local `android/app/build/outputs/apk/release/app-release.apk` contiene manifiesto, DEX y bundle Android. Se verificó la integridad ZIP y se registró su SHA-256 y ABI en `android-apk.json`. El proyecto local usa la firma de depuración para esa variante. ADB no detectó dispositivos y el APK queda sin prueba de ejecución.
 
 OpenSpec queda en **25/28**. Se completaron **4.1, 4.2 y 4.5**. **4.3** queda abierta por aceptación física adicional. **4.4** queda abierta por verificación de los gates y lectura local en ejecución Android release. **4.6** queda pendiente de revisión externa y aceptación final.
+
+## Cierre integrado de desarrollo · 14 de diciembre de 2026
+
+La revisión externa acumulada fue favorable y verificó los hashes de los 36 archivos nuevos. El diff local entre el boundary global `d3f1c2e82ec87ab9d8ba99dd8e7b6d3a8d87977e` y el checkpoint C `e0738c196337717cb62cf2c46938b12297a21dcc` coincide en 61 archivos, 6718 inserciones, 316 eliminaciones y 36 altas. HEAD, upstream y la rama consultada directamente en origin coincidían antes del cierre documental. El usuario aceptó el alcance de desarrollo.
+
+| Etapa | Evidencia consolidada |
+| --- | --- |
+| [A](a-validation.md) | Chrome TEST y aceptación visual de V4 en Android físico. Checkpoint `9648fa0fc37ddf9ef2ea5ee633033b2db3f32071`. |
+| [B](b-validation.md) | Chrome TEST y aceptación física de las ocho comprobaciones originales y las cuatro adicionales. Checkpoint `1c7fff2f10da5b6a2646dd3e7a5c804f6b2e90e2`. |
+| [C](c-validation.md) | Regresiones de sesión, Chrome TEST, consultas autorizadas, trazas orientativas en Android de desarrollo y ejecución Web de producción. Compilación, firma e integridad verificadas para el APK V4/C. |
+| S4 | Web real con Naruto, regresiones, corpus HTTP y evidencia física de TEST reutilizada de S3 y A–C. |
+
+**4.3** se cierra con la evidencia multiplataforma aceptada. La repetición física de la matriz de descarga y los casos sin resultado físico individual, como TalkBack en la matriz final, quedan sin acreditar. **4.4** se cierra para desarrollo con la ejecución Web de producción y el artefacto Android inspeccionado. **4.6** consolida la revisión externa, los checkpoints y la aceptación del usuario. OpenSpec queda en **43/43** bajo los criterios actualizados.
+
+### Requisito obligatorio antes de distribución pública
+
+- [ ] Ejecutar el APK candidato en un emulador o dispositivo con almacenamiento descartable, sin reemplazar la aplicación personal ni reutilizar su biblioteca.
+- [ ] Importar el fixture Backup v12 y verificar la lectura local de la guía restaurada y el desplazamiento exterior e interior en Lista y Mosaico.
+- [ ] Comprobar en Android release el gate remoto Kitsu cerrado, la ausencia de MediaReview y la ausencia de solicitudes automáticas de episodios o arte no autorizado. Registrar versión, hash, entorno y resultados.
+
+La ejecución de Android release sigue pendiente. El informe C conserva la evidencia del artefacto y la advertencia sobre el identificador compartido y la firma local. Los gates de producción permanecen cerrados y los permisos de uso, retención, distribución y arte pendientes de autorización.

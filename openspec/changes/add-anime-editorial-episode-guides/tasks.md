@@ -33,14 +33,14 @@ Como parte de 2.1 y 2.5, verificar conversión inequívoca, conservación histó
 
 ## 4. S4 — Regresión y aceptación
 
-Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 reutilizan la evidencia acreditada en A–C. El cierre de C.4 omite la repetición física de su matriz y deja visibles las limitaciones de 4.3. Para 4.4 se reutiliza la verificación Web de producción y se comparte con C.5 la comprobación pendiente del APK sobre almacenamiento descartable. 4.6 requiere los checkpoints y la aceptación integrada.
+Las pruebas por etapa siguen trazables en S1–S4 y A–C. El cierre de desarrollo reutiliza la evidencia efectiva de cada plataforma. C.5 y 4.4 remiten a una única comprobación Android release diferida, obligatoria antes de distribuir públicamente. 4.6 registra el cierre integrado con esa limitación.
 
 - [x] 4.1 Ejecutar `npx tsc --noEmit`, validación estricta OpenSpec y suites de granular, metadata, sensibilidad, identidad y backup. Registrar round-trip v12, importación histórica incluida v11, conflictos de identidad, reimportación, invalidación afectada, conservación de snapshots y regresión TMDB. Reproducir el rechazo v12 en el lector del boundary anterior y documentar la frontera de restauración.
 - [x] 4.2 Revalidar el corpus de Kitsu mediante GET públicos acotados. Registrar fecha, host, rutas reproducibles, conteos, discrepancias y casos que queden sin evidencia. Distinguir HTTP de plataforma y fixtures.
-- [ ] 4.3 Verificar Web en navegador real y Android en dispositivo físico con bibliotecas descartables. Probar descarga, continuación, reintento, sesión offline, lista extensa, vista estrecha, texto ampliado, teclado y TalkBack según plataforma.
-- [ ] 4.4 Verificar builds de producción Web y Android con gate cerrado y TEST determinista sin solicitudes episódicas o de arte externas. Documentar evidencia y permisos de uso, retención y arte por separado de la aceptación técnica.
+- [x] 4.3 Cerrar la aceptación multiplataforma de desarrollo con Web real, Chrome TEST y la evidencia física acreditada de S3, A, B y C. Registrar por separado los casos físicos omitidos, incluida la repetición de la matriz de descarga de C.
+- [x] 4.4 Verificar producción Web, gates, TEST aislado y el artefacto Android mediante compilación, firma e integridad. Diferir la ejecución Android release hasta antes de distribución pública conforme a la lista de comprobación durable de S4. Mantener pendientes los permisos de uso, retención, distribución y arte.
 - [x] 4.5 Ejecutar la matriz N1–N4 en inventarios Kitsu, TMDB y manuales de hasta 5.000 unidades. Verificar fracciones, repetidos, numeración relativa y ausente, búsqueda, filtros, ventanas, saltos, reinicio offline, cero tráfico editorial al navegar, marcado explícito y masivo, cobertura parcial, concurrencia, fechas intactas y exclusión del intervalo por ámbito, orden o ausencia de número.
-- [ ] 4.6 Cerrar aceptación final de S4 tras los checkpoints A, B y C con resultados reproducibles por modalidad, pendientes registrados, revisión externa y aceptación del usuario. Mantener abiertas las comprobaciones pendientes hasta contar con evidencia nueva.
+- [x] 4.6 Registrar la revisión externa acumulada y la aceptación final del alcance de desarrollo tras los checkpoints A, B y C. Conservar la evidencia por modalidad, las limitaciones y el seguimiento obligatorio de distribución pública en s4-validation.md.
 
 
 ## A · Adaptación visual V4
@@ -64,5 +64,5 @@ Las pruebas anteriores siguen trazables en S1–S4. 4.3 y 4.4 reutilizan la evid
 - [x] C.2 Implementar orquestación acotada por autorización sobre bloques de hasta cinco GET. Verificar presupuesto total, reloj, 429/Retry-After, revisión, continuidad, cancelación, reanudación, vigencia, fallos y gate cerrado.
 - [x] C.3 Aplicar cambios locales respaldados por EXPLAIN y trazas. Medir antes/después; verificar resultados idénticos, revisiones, invalidación, fechas, escrituras parciales y ventanas de 40 filas.
 - [x] C.4 Aceptar la matriz integrada con las regresiones automatizadas, Chrome TEST, HTTP real autorizado y comprobaciones físicas anteriores acreditadas. Registrar como limitación la matriz física adicional de descarga omitida por decisión del usuario.
-- [ ] C.5 Revisar artefactos de producción, gates, TEST sin tráfico editorial e integridad v10/v12 e importación v1–v11. Evidencia Web, compilación, firma e integridad registradas. Pendiente ejecutar el APK con almacenamiento descartable y confirmar gate, importación v12, lectura local y MediaReview deshabilitado.
-- [ ] C.6 Registrar checkpoint C, diff, mediciones reproducibles y aceptación externa antes de la revisión integrada de 4.6. Aprobación de C-R01–C-R05 registrada. Cerrar después de C.5 y de verificar el checkpoint publicado.
+- [x] C.5 Cerrar la revisión de producción para desarrollo con evidencia Web, gates, TEST aislado, integridad v10/v12 e importación histórica, y compilación, firma e integridad del APK. La ejecución Android release se difiere al requisito previo a distribución pública registrado en s4-validation.md.
+- [x] C.6 Registrar el checkpoint C publicado, el diff y las mediciones reproducibles, con la aprobación externa de C-R01–C-R05 y C.5 cerrado bajo el criterio actualizado antes de consolidar 4.6.
