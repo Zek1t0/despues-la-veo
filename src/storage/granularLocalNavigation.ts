@@ -18,13 +18,17 @@ type SqlValue = string | number | null;
 type Row = GranularRow & { editorialNumber: number | null; airDate: string | null };
 type Page = { revision: number; page: number; pages: number; total: number; rows: GranularRow[] };
 
-function selection(scope: LocalUnitScope, filter: LocalUnitFilter) {
+function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = false) {
   const predicates = ["u.owner_id=?"], values: SqlValue[] = [scope.ownerId];
   const reference = "SELECT 1 FROM granular_unit_references r WHERE r.owner_id=u.owner_id AND r.entity_id=u.id";
   const editorialNumber = "json_extract(u.coordinate,'$.number')";
   if ("group" in scope && scope.group !== undefined) { predicates.push("u.group_id IS ?"); values.push(scope.group); }
   if (scope.source === "manual") predicates.push(`NOT EXISTS(${reference})`);
-  if (scope.source === "history") predicates.push(`EXISTS(${reference} AND r.provider='kitsu')`, "json_extract(u.coordinate,'$.mode') IS NOT NULL");
+  if (scope.source === "history") {
+    predicates.push("json_extract(u.coordinate,'$.mode') IS NOT NULL",
+      "u.id IN (SELECT entity_id FROM granular_unit_references WHERE owner_id=? AND provider='kitsu')");
+    values.push(scope.ownerId);
+  }
   if (filter.unitIds) { predicates.push("u.id IN (SELECT value FROM json_each(?))"); values.push(JSON.stringify(filter.unitIds)); }
   if (scope.source === "tmdb") {
     predicates.push(`EXISTS(${reference} AND r.provider='tmdb' AND r.parent_namespace='tv' AND r.parent_id=? AND r.namespace='episode')`,
@@ -32,11 +36,15 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter) {
     values.push(scope.seriesId, scope.season);
   }
   if (scope.source === "kitsu") {
-    predicates.push(`EXISTS(${reference} AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode')`,
+    const kitsuReference = "r.provider='kitsu' AND r.parent_namespace='anime' AND r.parent_id=? AND r.namespace='episode'";
+    predicates.push(pageRead
+      ? `u.id IN (SELECT r.entity_id FROM granular_unit_references r WHERE r.owner_id=? AND ${kitsuReference})`
+      : `EXISTS(${reference} AND ${kitsuReference})`,
       "json_extract(u.coordinate,'$.kind')='episode'",
-      `EXISTS(SELECT 1 FROM media_provider_references p WHERE p.saved_title_id=u.owner_id AND p.provider='kitsu'
+      `EXISTS(SELECT 1 FROM media_provider_references p WHERE p.saved_title_id=? AND p.provider='kitsu'
         AND p.resource_namespace='anime' AND p.external_id=?)`);
-    values.push(scope.animeId, scope.animeId);
+    if (pageRead) values.push(scope.ownerId);
+    values.push(scope.animeId, scope.ownerId, scope.animeId);
     if (filter.announcedAfter) {
       predicates.push(`u.id IN (
         WITH announced AS MATERIALIZED (
@@ -137,7 +145,7 @@ export async function readLocalUnitPage(scope: LocalUnitScope, filter: LocalUnit
     let page!: Page;
     await db.withTransactionAsync(async () => {
       const { revision } = await state(db, scope.ownerId);
-      const q = selection(scope, filter);
+      const q = selection(scope, filter, true);
       const total = (await db.getFirstAsync<{ total: number }>(`SELECT count(*) AS total ${q.from}`, ...q.values))!.total;
       const pages = Math.ceil(total / limit);
       let current: number = requested === "restore" ? 1 : requested;

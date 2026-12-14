@@ -86,3 +86,5 @@ Esta aceptación de Android fue informada por el usuario. Las pruebas automatiza
 ### Estado del checkpoint
 
 B.1 y B.3 cerradas. OpenSpec queda en 33/43. La consulta directa de la rama remota confirmó que sigue en el boundary original `220e90862bd6e316c635fac97230e4a865f4ff2d`. B.5 queda pendiente únicamente de verificar y registrar el checkpoint publicado de B. Ese cierre llevará el change a 34/43. El patch acumulado se genera desde el boundary original.
+
+Al iniciar C se verificó directamente que la rama remota publica el checkpoint de B `1c7fff2f10da5b6a2646dd3e7a5c804f6b2e90e2`, idéntico a HEAD y a la referencia upstream local. Queda cerrada B.5 con 34/43 tareas, antes de implementar C.

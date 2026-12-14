@@ -66,10 +66,10 @@ export function readGranularScreen(owner: string, scope: GuideScope | null, db?:
     };
     await connection.withTransactionAsync(async()=>{
       const groups=await connection.getAllAsync<{id:string;label:string}>(`SELECT id,label FROM granular_groups g
-        WHERE owner_id=? AND NOT EXISTS(SELECT 1 FROM granular_group_references WHERE entity_id=g.id) ORDER BY label,id`,owner);
+        WHERE g.owner_id=? AND NOT EXISTS(SELECT 1 FROM granular_group_references r WHERE r.owner_id=g.owner_id AND r.entity_id=g.id) ORDER BY label,id`,owner);
       const manual=await connection.getFirstAsync<{total:number;marked:number}>(`SELECT COUNT(*) AS total, COUNT(CASE WHEN d.marked=1 THEN 1 END) AS marked
         FROM granular_units u LEFT JOIN granular_decisions d ON d.owner_id=u.owner_id AND d.unit_id=u.id
-        WHERE u.owner_id=? AND u.retired=0 AND NOT EXISTS(SELECT 1 FROM granular_unit_references WHERE entity_id=u.id)
+        WHERE u.owner_id=? AND u.retired=0 AND NOT EXISTS(SELECT 1 FROM granular_unit_references r WHERE r.owner_id=u.owner_id AND r.entity_id=u.id)
         ${manualGroup===undefined?"":"AND u.group_id IS ?"}`,owner,...(manualGroup===undefined?[]:[manualGroup]));
       const marked=await connection.getFirstAsync<{total:number}>("SELECT COUNT(*) AS total FROM granular_decisions WHERE owner_id=? AND marked=1",owner);
       result={...await state(connection,owner),groups,guide:scope?await readScopeWithDb(connection,scope,now):null,manual:manual??{total:0,marked:0},marked:marked?.total??0};

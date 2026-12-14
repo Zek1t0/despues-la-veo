@@ -8,14 +8,16 @@ export const kitsuScenarios = ["12","partial","retained","expired","conflict","l
 export type KitsuScenario = typeof kitsuScenarios[number];
 export const kitsuTestAnime = "5678";
 export const kitsuTestSource = "kitsu:5678";
-export const kitsuFixtureSize = (scenario: KitsuScenario) => scenario === "long" ? 5000 : scenario === "interval" ? 1020 : scenario === "partial" ? 120 : 12;
+export const kitsuFixtureSize = (scenario: KitsuScenario) => scenario === "long" ? 5000 : scenario === "interval" ? 1020 : scenario === "partial" ? 380 : 12;
 const ownerId = "TEST-S3";
 
-export async function prepareKitsuGranularFixture(db: SQLiteDatabase, scenario: KitsuScenario, stress = false) {
-  const count = kitsuFixtureSize(scenario);
+export async function prepareKitsuGranularFixture(db: SQLiteDatabase, scenario: KitsuScenario, stress = false, profileSize?:number,
+  failFirstRefresh=false) {
+  const count = profileSize ?? kitsuFixtureSize(scenario);
   let returned = count;
   let now = Date.now() - (scenario === "expired" ? 8 * 86400000 : 0);
   const path = "/anime/5678/episodes";
+  let totalRequests=0;
   const client = createKitsuClient({
     apiBase: KITSU_DEVELOPMENT_API_BASE,
     fetchImplementation: async () => { throw Error("TEST solo usa fixtures locales."); },
@@ -40,6 +42,7 @@ export async function prepareKitsuGranularFixture(db: SQLiteDatabase, scenario: 
         const link = KITSU_DEVELOPMENT_API_BASE + path + "?page%5Blimit%5D=20&page%5Boffset%5D=" + next;
         return Response.json({ data, meta: { count: returned }, links: { next: next < returned ? link : null } });
       }
+      if (++totalRequests===2&&failFirstRefresh) return new Response(null,{status:503});
       return Response.json({ data: { id: kitsuTestAnime, type: "anime", attributes: { episodeCount: count } } });
     } } },
   });

@@ -420,7 +420,8 @@ export default function SettingsScreen() {
 
     if (!validated.ok) {
 
-      Alert.alert("Import", validated.error.message);
+      if (Platform.OS === "web") setLastMsg(validated.error.message);
+      else Alert.alert("Import", validated.error.message);
 
       return;
 
@@ -766,8 +767,8 @@ export default function SettingsScreen() {
     } catch (e: any) {
 
       if (deferredHandle) discardDeferred(deferredHandle);
-
-      Alert.alert("Error importando", e?.message ?? "Error desconocido");
+      if (Platform.OS === "web") setLastMsg(`Error importando: ${e?.message ?? "Error desconocido"}`);
+      else Alert.alert("Error importando", e?.message ?? "Error desconocido");
 
     } finally {
 

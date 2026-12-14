@@ -108,7 +108,14 @@ export function createKitsuClient(options: KitsuClientOptions) {
       return parse(await attempt(path, signal, editorialGet));
     }).finally(() => { pending--; });
     tail = result.catch(() => undefined);
-    return result;
+    if (!editorialGet || !signal) return result;
+    // The queue still drains in order. An aborted editorial request can return
+    // to its caller immediately while its queued slot waits to be skipped.
+    return new Promise<T>((resolve, reject) => {
+      const abort = () => reject(new KitsuError("cancelled"));
+      signal.addEventListener("abort", abort, { once: true });
+      void result.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+    });
   }
   const editorial = createKitsuEditorialOperation({
     apiBase, imagePolicy: options.metadataOptions?.imagePolicy, now: timing.now, wait: timing.wait,

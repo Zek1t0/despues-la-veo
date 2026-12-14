@@ -112,6 +112,7 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranul
       <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 18 }}>TEST · revisión de medios · DBs aisladas</Text>
       {onOpenS1 && button("Abrir galería S1 TEST", onOpenS1)}
       {onOpenGranular && button("Abrir seguimiento granular TEST", () => onOpenGranular(12))}
+      {onOpenGranular && button("Abrir seguimiento granular TEST · 500 unidades", () => onOpenGranular(500))}
       {onOpenGranular && button("Abrir seguimiento granular TEST · 5.000 unidades", () => onOpenGranular(5000))}
       {onOpenS2 && button("Abrir Biblioteca S2 TEST", onOpenS2)}
       {button("Abrir ficha TMDB TEST", () => setPage("tmdb-detail"))}

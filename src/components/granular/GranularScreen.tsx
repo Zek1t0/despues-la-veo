@@ -1,3 +1,4 @@
+import { granularTimer, traceGranular, traceGranularEvent } from "../../core/granularPerformance";
 import { Ionicons } from "@expo/vector-icons";
 import { OptionMenu } from "../organization/OptionMenu";
 import { ObservedPersonalProgress } from "../progress/ObservedPersonalProgress";
@@ -10,7 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ActivityIndicator, FlatList, Image, Platform, Pressable, ScrollView, Text, View, VirtualizedList, useWindowDimensions, type ImageSourcePropType, type ViewToken } from "react-native";
 import type { SavedTitleWithProviderReferences } from "../../core/savedTitle";
 import { canonicalChapter, parseProgressPosition, progressEligibility, type ProgressPosition } from "../../core/personalProgress";
-import { civilDateLabel, localCivilDay, partitionGranularSelection, unitAvailability, visibleGuideCoverage } from "../../core/granularCoverage";
+import { civilDateLabel, editorialClock, localCivilDay, partitionGranularSelection, unitAvailability, visibleGuideCoverage } from "../../core/granularCoverage";
 import { newGranularUuid } from "../../core/granularTracking";
 import { downloadGranularGuide, downloadGranularGuideIndex, readGranularGuide, type GuideScope } from "../../storage/granularInventory";
 import { confirmManualRange, previewManualRange, type ManualRange } from "../../storage/granularManualInventory";
@@ -26,7 +27,8 @@ import { granularHeading, granularTitleEligible, kitsuGuideReferences, unitLabel
 import { posterUrl } from "../../providers/tmdb/tmdbImages";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { admittedImageUrl, providerImagePolicy, KITSU_DEVELOPMENT_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
-import { downloadKitsuInventory, readKitsuInventory, readKitsuWindow, readKitsuWindowWithDb } from "../../storage/kitsuInventory";
+import { downloadKitsuInventory, KitsuInventoryRestartRequired, readKitsuInventory, readKitsuWindow, readKitsuWindowWithDb,
+  type DownloadResult } from "../../storage/kitsuInventory";
 import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, resolveGranularRangeSelection, saveGranularNavigation, saveGranularSource,
   type LocalUnitScope } from "../../storage/granularLocalNavigation";
 
@@ -35,6 +37,16 @@ const pageSize=40;
 type Screen = Awaited<ReturnType<typeof readGranularScreen>>;
 type Guide = Awaited<ReturnType<typeof readGranularGuide>>;
 type KitsuInventory = Awaited<ReturnType<typeof readKitsuInventory>>;
+type ScopeProjection = {
+  key: string; database?: ProgressDatabase; sampledAt: number; clockKey: string;
+  screen: Screen; guide: Guide | null; inventory: KitsuInventory | null; history: number; reset: { total: number; revision: number } | null;
+};
+function projectionClock(value: Pick<ScopeProjection,"screen"|"inventory">, now:number) {
+  const checked = value.inventory?.evidence?.checkedAt;
+  const clock=editorialClock(new Date(now),checked??value.screen.guide?.indexCheckedAt,checked??value.screen.guide?.checkedAt);
+  const boundary=value.inventory?.nextEvidenceChange;
+  return JSON.stringify([clock.day,clock.current,boundary!=null&&now>=boundary]);
+}
 type Interval = Awaited<ReturnType<typeof prepareGranularInterval>>;
 type IntervalConfirmation = ReturnType<typeof createGranularIntervalConfirmation>;
 type Confirmation={rows:GranularRow[]; marked:boolean; revision:number; scope:GuideScope|null; guideRevision:number|null;
@@ -96,9 +108,19 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const [metadata,setMetadata]=useState<Awaited<ReturnType<typeof readKitsuWindow>>>(new Map());
   const [resetCount,setResetCount]=useState(0);
   const [historyCount,setHistoryCount]=useState(0);
-  const [downloadFailure,setDownloadFailure]=useState<"refresh"|"continue"|null>(null);
+  const [downloadOutcome,setDownloadOutcome]=useState<{
+    stop:DownloadResult["stop"]|"error"|"restart"; records:number|null; updating:boolean; intent:"refresh"|"continue";
+  }|null>(null);
   const [interval,setInterval]=useState<{plan:Interval;confirmation:IntervalConfirmation;endpoint:string;error:string|null}|null>(null);
   const [error,setError]=useState<string|null>(null), [busy,setBusy]=useState(false), [loading,setLoading]=useState(true);
+  useEffect(()=>{
+    if(loading||busy)return;
+    const painted=granularTimer("screen.committedFrames");
+    if(!painted)return;
+    let second:number|undefined;
+    const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>painted());});
+    return ()=>{cancelAnimationFrame(first);if(second!==undefined)cancelAnimationFrame(second);};
+  },[loading,busy]);
   const [selected,setSelected]=useState<Record<string,GranularRow>>({});
   const [choice,setChoice]=useState<Confirmation|null>(null);
   const [dateMode,setDateMode]=useState<ConsumptionDateMode>("none"), [date,setDate]=useState("");
@@ -106,6 +128,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const [cardDetail,setCardDetail]=useState<{id:string;heading:string;title:string|null;overview?:string;image?:string}|null>(null);
   const [readMessage,setReadMessage]=useState("Restaurando posición…");
   const [downloadMessage,setDownloadMessage]=useState<string|null>(null);
+  const [downloadProgress,setDownloadProgress]=useState<{records:number;total:number|null}|null>(null);
   const [revealed,setRevealed]=useState<string|null>(null);
   const [failedArtwork,setFailedArtwork]=useState<string|null>(null);
   const [editor,assignEditor]=useState<Editor|null>(null);
@@ -120,6 +143,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   }
   const selectedRevision=useRef<number|undefined>(undefined);
   const controller=useRef<AbortController|null>(null);
+  const kitsuDownload=useRef(false);
   const eligible=granularTitleEligible(item);
   const explicit=item.medium==="literature" || progressEligibility(item)==="explicit";
 
@@ -128,6 +152,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const scope=useMemo<GuideScope|null>(()=>activeSeries?{ownerId:item.id,seriesId:activeSeries,language:"es-AR",season}:null,[item.id,activeSeries,season]);
   const animeId=kitsu.find(ref=>`kitsu:${ref.externalId}`===source)?.externalId;
   const kitsuScope=useMemo(()=>animeId?{ownerId:item.id,animeId}:null,[item.id,animeId]);
+  const currentKitsuScope=useRef(kitsuScope);
+  currentKitsuScope.current=kitsuScope;
   const history=source==="history";
   const manual=!scope&&!kitsuScope&&!history;
   const remoteAllowed=!!fixtureKitsu?.load||kitsuAvailability(Platform.OS).enabled;
@@ -139,7 +165,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const clock=useGranularDay(checkedAt??storedScreen?.guide?.indexCheckedAt,checkedAt??storedScreen?.guide?.checkedAt,inventory?.nextEvidenceChange);
   const today=clock.day;
   const [snapshotKey,setSnapshotKey]=useState("");
-  const projectionKey=JSON.stringify([item.id,source,season,group===undefined?"all":group,filter,today,query,clock.current,clock.boundaryPassed]);
+  const scopeKey=JSON.stringify([item.id,source,season,group===undefined?"all":group,scope?.seriesId,kitsuScope?.animeId]);
+  const projectionKey=JSON.stringify([scopeKey,filter,today,query]);
+  const structureCache=useRef<ScopeProjection|null>(null);
+  const loadedWindow=useRef<string|null>(null);
   const currentProjection=snapshotKey===projectionKey;
   const screen=currentProjection?storedScreen:null, rows=currentProjection?storedRows:[];
   const coverage=screen?.guide?visibleGuideCoverage(screen.guide,season,clock):null;
@@ -153,52 +182,92 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   }),[scope,group,filter,today]);
   const listFilter=useMemo(()=>filtersFor(screen),[filtersFor,screen]);
 
-  const reload=useCallback(async()=>{
+  const reload=useCallback(async(reuse=false)=>{
     if(!active)return;
+    const endReload=granularTimer("screen.reload");
     const generation=++loadGeneration.current;
     setLoading(true);
     try{
-      const [value,editorial,kitsuInventory,historical]=await Promise.all([
-        readGranularScreen(item.id,scope,database,Date.now(),group),scope?readGranularGuide(scope,database):null,
-        kitsuScope?readKitsuInventory(kitsuScope,database):null,
-        readLocalUnitPage({ownerId:item.id,source:"history"}, {}, 1, 1, database),
-      ]);
+      const readStructure=async():Promise<ScopeProjection>=>{
+        const sampledAt=Date.now();
+        const [screen,guide,inventory,historical]=await Promise.all([
+          traceGranular("screen.structure",()=>readGranularScreen(item.id,scope,database,sampledAt,group)),
+          scope?readGranularGuide(scope,database):null,
+          kitsuScope?traceGranular("screen.inventory",()=>readKitsuInventory(kitsuScope,database,sampledAt)):null,
+          traceGranular("screen.history",()=>readLocalUnitPage({ownerId:item.id,source:"history"}, {}, 1, 1, database)),
+        ]);
+        const target=localScope(screen);
+        const reset=target.source==="tmdb"&&screen.guide?.group?
+          await readLocalUnitPage(target,{status:"marked"},1,1,database):null;
+        return {key:scopeKey,database,sampledAt,clockKey:projectionClock({screen,inventory},sampledAt),
+          screen,guide,inventory,history:historical.total,reset};
+      };
+      const cached=structureCache.current;
+      const now=Date.now();
+      const reusable=reuse&&cached?.key===scopeKey&&cached.database===database&&
+        now>=cached.sampledAt&&cached.clockKey===projectionClock(cached,now);
+      const requested=requestedPage.current;
+      const readWindow=async(value:Screen)=>{
+        const filterValue=filtersFor(value);
+        return traceGranular("screen.window",()=>readLocalUnitPage(localScope(value),{
+          query,status:filterValue.status,unitIds:scope?filterValue.unitIds:undefined,
+          announcedAfter:kitsuScope&&filter==="announced"?today:undefined,
+        },pageSize,requested,database));
+      };
+      let structure=reusable?cached:await readStructure();
       if(generation!==loadGeneration.current)return;
-      setGuide(editorial);setGroups(value.groups);
+      let page=await readWindow(structure.screen);
+      if(generation!==loadGeneration.current)return;
+      if(reusable&&structure.screen.revision!==page.revision){
+        structure=await readStructure();
+        if(generation!==loadGeneration.current)return;
+        page=await readWindow(structure.screen);
+      }
+      if(generation!==loadGeneration.current)return;
+      const {screen:value,inventory:kitsuInventory,reset}=structure;
       const target=localScope(value);
-      const filterValue=filtersFor(value);
-      const localFilter={query,status:filterValue.status,unitIds:scope?filterValue.unitIds:undefined,
-        announcedAfter:kitsuScope&&filter==="announced"?today:undefined};
-      const page=await readLocalUnitPage(target,localFilter,pageSize,requestedPage.current,database);
-      const window=kitsuScope?await readKitsuWindow(kitsuScope,page.rows.map(row=>row.id),database):new Map();
-      const resetPage=scope&&(!value.guide?.group)?null:target.source==="history"||kitsuInventory?null:
-        await readLocalUnitPage(target,{status:"marked"},1,1,database);
+      const window=kitsuScope?await traceGranular("screen.metadata",()=>readKitsuWindow(kitsuScope,page.rows.map(row=>row.id),database)):new Map();
       if(generation!==loadGeneration.current) return;
-      if (value.revision!==page.revision || resetPage&&page.revision!==resetPage.revision) throw Error("El inventario cambió durante la lectura. Reintenta.");
+      if (value.revision!==page.revision || reset&&page.revision!==reset.revision) throw Error("El inventario cambió durante la lectura. Reintenta.");
+      structureCache.current=structure;
+      loadedWindow.current=projectionKey;
+      setGuide(structure.guide);setGroups(value.groups);
       setError(null);
       setSnapshotKey(projectionKey);setScreen(value);
       setRows(page.rows);setPageInfo(page);
       if(pagePending.current||displayedPage.current!==page.page)setPageDraft(String(page.page));
       displayedPage.current=page.page;
-      setInventory(kitsuInventory);setMetadata(window);setHistoryCount(historical.total);setResetCount(kitsuInventory?.marked??resetPage?.total??0);
+      setInventory(kitsuInventory);setMetadata(window);setHistoryCount(structure.history);
+      setResetCount(kitsuInventory?.marked??reset?.total??(target.source==="manual"?value.manual.marked:0));
       if (selectedRevision.current!==undefined && selectedRevision.current!==page.revision) {
         setSelected({}); selectedRevision.current=undefined;
       }
       if(pagePending.current){
         pagePending.current=false;
         if(page.rows.length){
-          await saveGranularNavigation(target,page.rows[0].id,page.page,database);
+          await traceGranular("screen.saveAnchor",()=>saveGranularNavigation(target,page.rows[0].id,page.page,database));
           if(generation===loadGeneration.current)requestedPage.current="restore";
         }
       }
     }catch(cause){if(generation===loadGeneration.current)setError(errorText(cause));}
-    finally{if(generation===loadGeneration.current){setLoading(false);setReadMessage("Cargando episodios…");}}
-  },[active,item.id,scope,group,database,filtersFor,projectionKey,localScope,kitsuScope,query,filter,today]);
+    finally{endReload?.();if(generation===loadGeneration.current){setLoading(false);setReadMessage("Cargando episodios…");}}
+  },[active,item.id,scope,scopeKey,group,database,filtersFor,projectionKey,localScope,kitsuScope,query,filter,today]);
+  const latestReload=useRef(reload);
+  latestReload.current=reload;
   useEffect(()=>{
-    void reload();
-    const stop=subscribeLibraryInvalidation(change=>{if(!massWrite.current&&change.ids.includes(item.id))void reload();});
-    return ()=>{loadGeneration.current++;stop();};
-  },[reload,item.id]);
+    void reload(true);
+    return ()=>{loadGeneration.current++;};
+  },[reload]);
+  useEffect(()=>{
+    const cached=structureCache.current;
+    if(active&&cached&&loadedWindow.current===projectionKey&&cached.clockKey!==projectionClock(cached,Date.now()))void latestReload.current();
+  },[active,clock.current,clock.boundaryPassed,projectionKey]);
+  useEffect(()=>subscribeLibraryInvalidation(change=>{
+    if(!change.ids.includes(item.id))return;
+    granularTimer("screen.invalidation")?.();
+    structureCache.current=null;
+    if(!massWrite.current&&!kitsuDownload.current)void latestReload.current();
+  }),[item.id]);
   useEffect(()=>()=>controller.current?.abort(),[]);
   useEffect(()=>{if(!active){controller.current?.abort();requestedPage.current="restore";pagePending.current=false;setReadMessage("Restaurando posición…");}},[active]);
 
@@ -208,13 +277,14 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     void action().catch(cause=>setError(errorText(cause))).finally(()=>{lock.current=false;setBusy(false);});
   }
   function jump(value:number) {
+    traceGranularEvent("jump");
     if(!Number.isSafeInteger(value)||value<1||value>Math.max(1,pageInfo.pages)){
       setPageError("Ingresá una página válida.");return;
     }
     setPageError(null);setEditingPage(false);setCardDetail(null);setRevealed(null);setFocused(null);
     setReadMessage("Cargando página…");requestedPage.current=value;pagePending.current=true;
     pendingLayoutAnchor.current=null;visibleAnchor.current=null;
-    list.current?.scrollToOffset({offset:0,animated:false});void reload();
+    list.current?.scrollToOffset({offset:0,animated:false});void reload(true);
   }
   function clearProjection() {
     pendingLayoutAnchor.current=null;visibleAnchor.current=null;
@@ -235,18 +305,34 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     if(lock.current || choice || interval || (value===source && number===season && group===undefined))return;
     clearProjection();
     controller.current?.abort();
-    setReadMessage("Restaurando posición…");requestedPage.current="restore";setPageDraft("");setQuery("");setDownloadFailure(null);setInterval(null);
+    setReadMessage("Restaurando posición…");requestedPage.current="restore";setPageDraft("");setQuery("");setDownloadOutcome(null);setInterval(null);
     setSource(value);setSeason(number);if((value==="manual"||value==="history") && filter==="announced")setFilter("active");setGroup(undefined);setSelected({});setChoice(null);setEditor(null);setRange(null);setRows([]);
   }
   function downloadAnime(intent:"refresh"|"continue"){
     if(!kitsuScope||!remoteAllowed||choice||interval)return;
     run(async()=>{
       const operation=new AbortController();controller.current=operation;
-      setDownloadFailure(null);
+      kitsuDownload.current=true;
+      let records:number|null=null;
+      const updating=intent==="refresh"&&!!inventory?.evidence;
+      setDownloadOutcome(null);
+      setDownloadProgress(null);
       setDownloadMessage(intent==="continue"?"Continuando descarga…":inventory?.evidence?"Actualizando guía…":"Descargando guía…");
-      try{await downloadKitsuInventory(kitsuScope,Platform.OS,intent,operation.signal,{...fixtureKitsu,db:database});}
-      catch(cause){if(!operation.signal.aborted){setDownloadFailure(intent);throw cause;}}
-      finally{controller.current=null;setDownloadMessage(null);if(!operation.signal.aborted)await reload();}
+      try{
+        const outcome=await downloadKitsuInventory(kitsuScope,Platform.OS,intent,operation.signal,{...fixtureKitsu,db:database,continuous:true,
+          onProgress:progress=>{
+            records=progress.records;
+            if(currentKitsuScope.current===kitsuScope)setDownloadProgress(progress);
+          }});
+        if(currentKitsuScope.current===kitsuScope)setDownloadOutcome({stop:outcome.stop,records:outcome.committed?.records??null,updating,intent});
+      }catch(cause){
+        if(!operation.signal.aborted&&currentKitsuScope.current===kitsuScope){
+          setDownloadOutcome({stop:cause instanceof KitsuInventoryRestartRequired?"restart":"error",records,updating,intent});
+        }
+      }finally{
+        controller.current=null;kitsuDownload.current=false;setDownloadMessage(null);setDownloadProgress(null);
+        await latestReload.current();
+      }
     });
   }
   function download(indexOnly:boolean){
@@ -303,6 +389,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       (row.consumed_on??null)!==consumptionIntent(value.marked,dateMode,row,value.today,date));
   }
   function submitChoice(){
+    traceGranularEvent("confirm");
     if(!choice)return;
     const current=choice;
     const schedule = current.dates ?? new Map(screen?.guide?.members.map(row=>[row.unitId,row.airDate]));
@@ -404,6 +491,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const scopeLabel=kitsuScope?"Guía Kitsu":history?"Unidades históricas":scope?
     (season===0?"TMDB · Especiales":`TMDB · Temporada ${season}`):"Tu lista";
   function toggleSelection(row:GranularRow) {
+    traceGranularEvent("select");
     setSelected(previous=>{
       if (!Object.keys(previous).length)selectedRevision.current=screen?.revision;
       const updated={...previous};if(updated[row.id])delete updated[row.id];else updated[row.id]=row;
@@ -526,16 +614,23 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const tmdbGuide=screen?.guide;
   const accreditedCoverage=coverage?.denominator!=null&&coverage.percent!=null
     ? {count:coverage.counted,denominator:coverage.denominator,percent:coverage.percent}:undefined;
+  const outcomeTitle=downloadOutcome&&({
+    terminal:"Descarga finalizada", partial:"Descarga parcial",
+    limit:downloadOutcome.records===null?"Se alcanzó el límite de la sesión":"Descarga parcial",
+    cancelled:downloadOutcome.updating?"Actualización cancelada":"Descarga cancelada",
+    error:"No se pudo completar la consulta",
+    restart:"La guía requiere reiniciar la descarga",
+  })[downloadOutcome.stop];
   const operationTitle=downloadMessage??(kitsuScope?
-    !remoteAllowed?"Consulta en línea deshabilitada":downloadFailure?"No se pudo completar la consulta":
+    !remoteAllowed?"Consulta en línea deshabilitada":outcomeTitle??(
     inventory?.stale?"Información vencida":inventory?.coverage==="partial"?"Descarga parcial":
     inventory?.coverage==="terminal"?"Guía descargada":inventory?.coverage==="empty"?"Consulta sin episodios":
-    inventory?.durable?"Guía guardada":"Guía aún no descargada":
+    inventory?.durable?"Guía guardada":"Guía aún no descargada"):
     tmdbGuide?.checkedAt==null?(tmdbGuide?.members.length?"Guía guardada":"Guía aún no descargada"):
     !clock.current||tmdbGuide.structuralMode==="stale"?"Información vencida":
     tmdbGuide.structuralMode==="partial"?"Descarga parcial":"Guía descargada");
-  const operationIcon=downloadFailure?"alert-circle-outline":kitsuScope&&!remoteAllowed?"lock-closed-outline":
-    operationTitle==="Guía descargada"?"checkmark-circle-outline":
+  const operationIcon=downloadOutcome?.stop==="error"||downloadOutcome?.stop==="restart"?"alert-circle-outline":kitsuScope&&!remoteAllowed?"lock-closed-outline":
+    operationTitle==="Guía descargada"||operationTitle==="Descarga finalizada"?"checkmark-circle-outline":
     operationTitle==="Información vencida"||operationTitle==="Descarga parcial"?"time-outline":"cloud-download-outline";
   const header=<View style={{gap:space.md}}>
     {onBack&&<View style={{alignSelf:"flex-start"}}><Button label="Volver a la obra" icon="arrow-back" variant="quiet" onPress={onBack}/></View>}
@@ -594,16 +689,27 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
           </>:undefined}
           operation={kitsuScope||scope?{
             title:operationTitle,icon:operationIcon,active:!!downloadMessage,
-            description:kitsuScope&&!remoteAllowed?"Las unidades guardadas siguen disponibles.":
+            description:downloadMessage&&downloadProgress?
+              downloadProgress.total!==null&&downloadProgress.records<=downloadProgress.total?
+                `${downloadProgress.records} de ${downloadProgress.total} registros obtenidos`:
+                `${downloadProgress.records} registros obtenidos`:
+              kitsuScope&&!remoteAllowed?"Las unidades guardadas siguen disponibles.":
+              kitsuScope&&downloadOutcome?.stop==="limit"&&downloadOutcome.records!=null?
+                `Se alcanzó el límite de la sesión. ${downloadOutcome.records} registros observados en el recorrido.`:
+              kitsuScope&&downloadOutcome?.records!=null?
+                `${downloadOutcome.records} registros observados en el recorrido.`:
+              kitsuScope&&downloadOutcome?.stop==="cancelled"?
+                "La sesión terminó sin confirmar cambios en la guía guardada.":
               operationTitle==="Información vencida"?"Podés consultar la guía guardada o actualizarla.":
               operationTitle==="Descarga parcial"?"Ya podés consultar las unidades guardadas.":undefined,
             actions:downloadMessage?<Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/>:
               kitsuScope?remoteAllowed?<View style={wrap}>
                 {inventory?.continuation&&<Button label="Continuar descarga" disabled={busy} onPress={()=>downloadAnime("continue")}/>}
-                <Button label={downloadFailure==="continue"&&!inventory?.continuation?"Reiniciar descarga":inventory?.evidence?"Actualizar guía":"Descargar guía"}
+                <Button label={downloadOutcome?.stop==="restart"?"Reiniciar descarga":inventory?.evidence?"Actualizar guía":"Descargar guía"}
                   disabled={busy} onPress={()=>downloadAnime("refresh")}/>
-                {downloadFailure&&(downloadFailure!=="continue"||inventory?.continuation)&&
-                  <Button label="Reintentar" disabled={busy} onPress={()=>downloadAnime(downloadFailure)}/>}
+                {downloadOutcome?.stop==="error"&&
+                  <Button label="Reintentar" disabled={busy} onPress={()=>downloadAnime(
+                    downloadOutcome.records!==null&&inventory?.continuation?"continue":downloadOutcome.intent)}/>}
               </View>:undefined:<View style={wrap}>
                 <Button label="Consultar temporadas" disabled={busy||!eligible} onPress={()=>download(true)}/>
                 <Button label="Actualizar temporada" disabled={busy||!eligible} onPress={()=>download(false)}/>
@@ -623,7 +729,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       <View style={{flex:1,minWidth:fontScale>=1.5?"100%":110}}>
         <Input hideLabel label="Buscar unidades" placeholder="Número o título" value={query} editable={!busy&&!choice&&!interval} onChangeText={value=>{
           if(lock.current||value===query)return;
-          clearProjection();setReadMessage(value.trim()?"Buscando episodios…":"Restaurando posición…");requestedPage.current=value.trim()?1:"restore";setQuery(value);
+          traceGranularEvent("search");clearProjection();setReadMessage(value.trim()?"Buscando episodios…":"Restaurando posición…");requestedPage.current=value.trim()?1:"restore";setQuery(value);
         }}/>
       </View>
       <View style={{...wrap,flexShrink:1}}>
@@ -701,6 +807,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     });
   }
   function changeView(value:boolean){
+    traceGranularEvent(value?"grid":"list");
+    const ready=granularTimer("layout.measureAnchor");
     if(value===grid)return;
     let id=focused??visibleAnchor.current;
     const webViewport=Platform.OS==="web"?list.current?.getScrollableNode() as HTMLElement|undefined:undefined;
@@ -721,6 +829,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     const apply=(relative:number)=>{
       if(applied||generation!==loadGeneration.current||intent!==anchorIntent.current)return;
       applied=true;
+      ready?.();
       if(anchorTimer.current){clearTimeout(anchorTimer.current);anchorTimer.current=null;}
       pendingLayoutAnchor.current={id:anchorId,relative,focus:focused===anchorId,revision,attempts:0,estimated:false};
       setGrid(value);
@@ -762,6 +871,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         pendingLayoutAnchor.current=null;
         visibleAnchor.current=anchor.id;
         if(anchor.focus)inventoryChecks.current.get(anchor.id)?.focus();
+        granularTimer("layout.anchorRestored")?.();
         return;
       }
       list.current?.scrollToOffset({offset:Math.max(0,offset+delta),animated:false});

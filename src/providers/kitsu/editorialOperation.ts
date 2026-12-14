@@ -5,6 +5,7 @@ import { kitsuEpisodePath, kitsuEpisodeScope, parseKitsuEpisodePage,
   type KitsuEpisode, type KitsuEpisodePage, type KitsuEpisodeScope } from "./editorialEpisodes";
 
 export const KITSU_EDITORIAL_POLICY = Object.freeze({ pageSize: 20, getBudget: 5 });
+export const KITSU_EDITORIAL_SESSION_POLICY = Object.freeze({ getBudget: 25, durationMs: 45_000 });
 
 type PageEvidence = Readonly<{ offset: number; signature: string }>;
 export type KitsuEpisodeContinuation = Readonly<{
@@ -18,6 +19,7 @@ export type KitsuEpisodeContinuation = Readonly<{
 export type KitsuEpisodeAction = Readonly<{
   continuation?: KitsuEpisodeContinuation;
   readDeclaredTotal?: boolean;
+  session?: Readonly<{ beforeGet: () => void; canWait: (ms: number) => boolean }>;
 }>;
 export class KitsuEpisodeContinuationError extends KitsuError {
   constructor() { super("invalid-response"); }
@@ -75,6 +77,7 @@ export function createKitsuEditorialOperation(options: {
     let getAttempts = 0;
     const beforeGet = () => {
       if (getAttempts >= budget) throw new KitsuError("invalid-request");
+      action.session?.beforeGet();
       getAttempts++;
     };
     async function get(path: string) {
@@ -83,7 +86,8 @@ export function createKitsuEditorialOperation(options: {
       catch (error) {
         if (!(error instanceof KitsuError) || error.code !== "rate-limited" ||
             getAttempts === initial || getAttempts >= budget ||
-            error.retryAfterMs === undefined || error.retryAfterMs > options.retryWaitLimit) throw error;
+            error.retryAfterMs === undefined || error.retryAfterMs > options.retryWaitLimit ||
+            action.session?.canWait(error.retryAfterMs) === false) throw error;
         await options.wait(error.retryAfterMs, signal);
         return options.request(path, signal, beforeGet);
       }
@@ -162,12 +166,12 @@ export function createKitsuEditorialOperation(options: {
     }
     const snapshot = { readDeclaredTotal: action.readDeclaredTotal === true, continuation: previous && {
       ...previous, scope, observedIds: [...previous.observedIds], first: { ...previous.first }, last: { ...previous.last },
-    } };
-    const key = JSON.stringify(snapshot);
+    }, session: action.session };
+    const key = JSON.stringify({ ...snapshot, session: undefined });
     const scopeKey = JSON.stringify([scope.ownerId, scope.animeId]);
     const current = active.get(scopeKey);
     if (current && !current.signal.aborted) {
-      if (current.key !== key) throw new KitsuError("invalid-request");
+      if (current.key !== key || action.session) throw new KitsuError("invalid-request");
       return observe(current.task, caller);
     }
     const signal = caller ?? new AbortController().signal;
