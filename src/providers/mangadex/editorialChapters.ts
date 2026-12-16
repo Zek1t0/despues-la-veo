@@ -21,6 +21,7 @@ export type MangaDexChapterGroup = Readonly<{
   representative: MangaDexPublicationReference;
   members: readonly MangaDexPublicationReference[];
   reportedPublicationCount: number;
+  isUnavailable: boolean | null;
 }>;
 export type MangaDexInventory = Readonly<{
   mangaId: string;
@@ -78,7 +79,7 @@ export function parseMangaDexAggregate(value: unknown, mangaId: string): MangaDe
         seen.add(member.externalId);
       }
       groups.push({ volume: label, number: descriptor(group.chapter), representative, members,
-        reportedPublicationCount: group.count });
+        reportedPublicationCount: group.count, isUnavailable: typeof group.isUnavailable === "boolean" ? group.isUnavailable : null });
     }
   }
   return { mangaId, groups, coverage: "unaccredited" };

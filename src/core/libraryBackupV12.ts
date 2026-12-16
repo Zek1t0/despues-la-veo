@@ -14,7 +14,7 @@ export function convertHistoricalEpisode(unit: BackupUnit): BackupUnitV12 {
   return { ...fields, groupId: null, editorial };
 }
 
-function block(value: unknown) {
+export function parseGranularBlockV12(value: unknown) {
   if (!metadataObject(value) || !Array.isArray(value.units)) throw Error("Falta el bloque granular v12.");
   const historical = parseHistoricalGranularBlock({ ...value, units: [] });
   const units: BackupUnitV12[] = [];
@@ -46,7 +46,7 @@ export function parseLibraryBackupV12(text: string) {
   try {
     const root: unknown = JSON.parse(text);
     if (!metadataObject(root) || root.version !== 12) throw Error("Se esperaba backup v12.");
-    const granular = block(root.granular);
+    const granular = parseGranularBlockV12(root.granular);
     const historical = parseLibraryBackupV10(JSON.stringify({ ...root, version: 10 }));
     if (!historical.ok) return historical;
     return { ok: true as const, payload: { ...historical.payload, version: 12 as const, ...granular } };
@@ -61,7 +61,7 @@ export function createLibraryBackupV12(
   appearance: Parameters<typeof createLibraryBackupV10>[2], exportedAt: string | undefined,
   extras: Parameters<typeof createLibraryBackupV10>[4] & { granular: GranularBackupV12 },
 ) {
-  const { granular, granularIssues } = block(extras.granular);
+  const { granular, granularIssues } = parseGranularBlockV12(extras.granular);
   const owners = new Set(items.map(item => item.id));
   const ownerReferences = new Map(items.map(item => [item.id, item.providerReferences]));
   const groups = new Map(granular.groups.map(group => [group.id, group.itemId]));

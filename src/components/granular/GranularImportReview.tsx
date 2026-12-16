@@ -11,8 +11,11 @@ import { space } from "../../theme/presentation";
 
 const PAGE_SIZE=10;
 const describe=(d:BackupDecision)=>`${d.marked?"Marcado":"Desmarcado"} · ${d.consumedOn?civilDateLabel(d.consumedOn):"Sin fecha de consumo"} · Modificado ${formatProgressConflictDate(d.updatedAt)}`;
-const unitLabel = (position: GranularConflict["coordinate"]) =>
-  "kind" in position ? position.number === null ? "Episodio sin número" : `Episodio ${position.number}` : progressPositionLabel(position);
+const unitLabel = (position: GranularConflict["coordinate"]) => {
+  if (!("kind" in position)) return progressPositionLabel(position);
+  const kind = position.kind === "chapter" ? "Capítulo" : "Episodio";
+  return position.number === null ? `${kind} sin número` : `${kind} ${position.number}`;
+};
 export function GranularImportReview({ report, apply, exportReport, close }: {
   report:GranularImport; apply:(entry:GranularConflict)=>Promise<BackupDecision>; exportReport:(value:unknown)=>Promise<void>; close:()=>void;
 }) {

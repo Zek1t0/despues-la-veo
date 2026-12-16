@@ -7,10 +7,10 @@
 
 ## 2. Identidad, persistencia y Backup v13
 
-- [ ] 2.1 Demostrar el encaje de capítulos en SQLite v10 nuevo y existente con las tablas y restricciones actuales. Comparar esquema antes y después, comprobar referencias foráneas, aislamiento por obra y lectura offline tras reinicio. Detener el avance ante necesidad de DDL o cambio de significado histórico.
-- [ ] 2.2 Persistir UUID de agrupación y membresías calificadas con commit por revisión. Probar cambio de representante, reintento, UUID repetidos entre ámbitos, números repetidos, split, merge, desaparición, falta de solapamiento y preservación de decisiones ante concurrencia.
-- [ ] 2.3 Implementar lectura y exportación v13. Verificar envoltorio y bloque obligatorio, pertenencia, conflictos, omisión de dependencias contradictorias y rollback global ante fallo. Comprobar que el backup excluye evidencia local y continuaciones.
-- [ ] 2.4 Ejecutar la matriz histórica v1–v12 y round-trip v13 mixto sobre bases descartables vacía y poblada. Verificar anime Kitsu y TMDB, capítulos y Tu lista, fechas, desmarcados, enlaces de obra, reimportación idempotente y reversión con copia previa.
+- [x] 2.1 Demostrar el encaje de capítulos en SQLite v10 nuevo y existente con las tablas y restricciones actuales. Comparar esquema antes y después, comprobar referencias foráneas, aislamiento por obra y lectura offline tras reinicio. Detener el avance ante necesidad de DDL o cambio de significado histórico.
+- [x] 2.2 Persistir UUID de agrupación y membresías calificadas con commit por revisión. Probar cambio de representante, reintento, UUID repetidos entre ámbitos, números repetidos, split, merge, desaparición, falta de solapamiento y preservación de decisiones ante concurrencia.
+- [x] 2.3 Implementar lectura y exportación v13. Verificar envoltorio y bloque obligatorio, pertenencia, conflictos, omisión de dependencias contradictorias y rollback global ante fallo. Comprobar que el backup excluye evidencia local y continuaciones.
+- [x] 2.4 Ejecutar la matriz histórica v1–v12 y round-trip v13 mixto sobre bases descartables vacía y poblada. Verificar anime Kitsu y TMDB, capítulos y Tu lista, fechas, desmarcados, enlaces de obra, reimportación idempotente y reversión con copia previa.
 
 ## 3. Integración V4 y operaciones granulares
 

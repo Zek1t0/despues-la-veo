@@ -3,19 +3,22 @@ import { unitReferenceKey, parseBackupDecision, type BackupDecision, type Backup
 import { granularOrder } from "../core/granularTracking";
 import { editorialOrder, historicalEditorialEpisode, historicalUnitKey, parseEditorialEpisode, type EditorialEpisode } from "../core/editorialEpisode";
 import { convertHistoricalEpisode, type BackupUnitV12, type GranularBackupV12 } from "../core/libraryBackupV12";
+import { isChapterBackupUnit, type BackupUnitV13, type GranularBackupV13 } from "../core/libraryBackupV13";
+import { chapterEditorialOrder, isEditorialChapter, mangaDexGuideKey, parseEditorialChapter, supportsEditorialChapters,
+  type EditorialChapter } from "../core/editorialChapter";
 import { nextProgressTimestamp, type ProgressPosition } from "../core/personalProgress";
 import { mutation, touch } from "./granularRepo";
 import { identityWithDb } from "./personalProgressBackupImport";
-import type { ProgressDatabase, ProgressReadDb, ProgressWriteDb } from "./personalProgressRepo";
+import { getProgressClassificationWithDb, type ProgressDatabase, type ProgressReadDb, type ProgressWriteDb } from "./personalProgressRepo";
 
 type Kind = "group"|"unit";
-type Entity = BackupGroup|BackupUnitV12;
+type Entity = BackupGroup|BackupUnitV13;
 
-function unitPosition(unit: BackupUnitV12) {
+function unitPosition(unit: BackupUnitV13) {
   return "editorial" in unit ? unit.editorial : unit.coordinate;
 }
 type DecisionRow = { marked:number; consumed_on:string|null; updated_at:number; revision:number };
-export type GranularConflict = { owner:string; unitId:string; title:string; group:string|null; coordinate:ProgressPosition | EditorialEpisode;
+export type GranularConflict = { owner:string; unitId:string; title:string; group:string|null; coordinate:ProgressPosition | EditorialEpisode | EditorialChapter;
   local:BackupDecision; incoming:BackupDecision; revision:number; identity:string };
 export type GranularImport = { inserted:number; preservedEqual:number; issues:GranularIssue[]; conflicts:GranularConflict[]; changedIds:string[] };
 
@@ -56,7 +59,7 @@ export async function readGranularBackup(db: ProgressReadDb):Promise<GranularBac
     decisions:decisions.map(row=>decisionValue(row.owner_id,row.unit_id,row))};
 }
 
-export async function readGranularBackupV12(db: ProgressReadDb, convertExisting = false): Promise<GranularBackupV12> {
+export async function readGranularBackupV13(db: ProgressReadDb, convertExisting = false): Promise<GranularBackupV13> {
   const saved = await readGranularBackup(db);
   const historical = new Set(convertExisting && saved.units.length ? (await db.getAllAsync<{ key: string }>(
     "SELECT key FROM app_preferences WHERE key GLOB 'granular.historical:*'")).map(row => row.key) : []);
@@ -65,10 +68,19 @@ export async function readGranularBackupV12(db: ProgressReadDb, convertExisting 
       !historical.has(historicalUnitKey(unit.itemId, unit.id)) ? convertHistoricalEpisode(unit) : unit;
     const { coordinate, ...fields } = unit;
     if (fields.groupId !== null) throw Error("Una unidad editorial no admite grupo.");
+    if (isEditorialChapter(coordinate)) return { ...fields, groupId: null, editorial: parseEditorialChapter(coordinate) };
     return { ...fields, groupId: null, editorial: parseEditorialEpisode(coordinate) };
   }) };
 }
 
+export async function readGranularBackupV12(db: ProgressReadDb, convertExisting = false): Promise<GranularBackupV12> {
+  const saved = await readGranularBackupV13(db, convertExisting);
+  const units = saved.units.map((unit): BackupUnitV12 => {
+    if (isChapterBackupUnit(unit)) throw Error("Backup v12 no admite capítulos editoriales.");
+    return unit;
+  });
+  return { ...saved, units };
+}
 
 async function savepoint<T>(db:ProgressWriteDb, action:()=>Promise<T>):Promise<T> {
   await db.runAsync("SAVEPOINT granular_record");
@@ -112,6 +124,10 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
     try{
       const owner=titleMap.get(value.itemId);
       if(!owner)throw Error("Título sin destino efectivo.");
+      if ("groupId" in value && isChapterBackupUnit(value) &&
+          !supportsEditorialChapters(await getProgressClassificationWithDb(db, owner))) {
+        throw Error("El título efectivo no admite capítulos editoriales.");
+      }
       const groupId="groupId" in value && value.groupId!==null ? groups.get(sourceKey(value.itemId,value.groupId)) : null;
       if(groupId===undefined)throw Error("Grupo sin destino efectivo.");
       const local=await getEntity(db,kind,value.id), candidates=new Set<string>();
@@ -152,7 +168,8 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
         const local=await getEntity(db,kind,target);
         if(local&&local.owner_id!==owner)throw Error("Propietario granular incompatible.");
         let converted = false;
-        if (local?.coordinate && "editorial" in value && !("kind" in JSON.parse(local.coordinate))) {
+        const chapter = "groupId" in value && isChapterBackupUnit(value);
+        if (local?.coordinate && "editorial" in value && !chapter && !("kind" in JSON.parse(local.coordinate))) {
           const refs = await listReferences(db, "unit", owner, target);
           const frozen = await db.getFirstAsync("SELECT 1 FROM app_preferences WHERE key=?", historicalUnitKey(owner, target));
           const descriptor = !frozen && refs.length === 1 && unitReferenceKey(refs[0]) === unitReferenceKey(value.references[0]) ?
@@ -165,8 +182,17 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
           }
         }
         if (local?.coordinate && "groupId" in value &&
-            ("kind" in JSON.parse(local.coordinate)) !== ("editorial" in value)) {
+            JSON.parse(local.coordinate).kind !== ("editorial" in value ? value.editorial.kind : undefined)) {
           throw Error("La referencia pertenece a una unidad de otra rama granular.");
+        }
+        if (local && chapter) {
+          const localRefs = await listReferences(db, "unit", owner, target);
+          const localKeys = new Set(localRefs.map(unitReferenceKey));
+          const incomingKeys = value.references.map(unitReferenceKey);
+          if (!incomingKeys.some(key => localKeys.has(key)) ||
+              (target !== value.id && (localKeys.size !== incomingKeys.length || incomingKeys.some(key => !localKeys.has(key))))) {
+            throw Error("Continuidad de capítulo ambigua; se conservó la unidad local.");
+          }
         }
         const divergent=!!local&&("groupId" in value?
           local.group_id!==groupId||local.coordinate!==JSON.stringify(unitPosition(value))||local.label!==value.label||local.retired!==Number(value.retired):
@@ -174,7 +200,8 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
         if(!local){
           if("groupId" in value)await db.runAsync("INSERT INTO granular_units VALUES(?,?,?,?,?,?,?,?,?,?)",
             target,owner,groupId,JSON.stringify(unitPosition(value)),value.label,
-            ...("editorial" in value ? editorialOrder : granularOrder(value.coordinate)),Number(value.retired));
+            ...(chapter ? chapterEditorialOrder(value.editorial) :
+              "editorial" in value ? editorialOrder : granularOrder(value.coordinate)),Number(value.retired));
           else await db.runAsync("INSERT INTO granular_groups VALUES(?,?,?,?)",target,owner,value.kind,value.label);
         }
         let wrote=!local || converted;
@@ -188,7 +215,7 @@ async function mergeEntities(db:ProgressWriteDb, kind:Kind, records:readonly Ent
           if(coordinate?.mode==="season-episode" && "coordinate" in value)await invalidateEvidence(db,owner,coordinate.season,ref,target,local ? local.group_id??null : groupId,local ? local.retired===1 : value.retired);
           if ("editorial" in value) await db.runAsync(`UPDATE granular_guide_snapshots
             SET status='stale',revision=revision+1 WHERE owner_id=? AND series_id=? AND status<>'stale'`,
-            owner, `kitsu:anime:${ref.parentId}`);
+            owner, chapter ? mangaDexGuideKey(ref.parentId) : `kitsu:anime:${ref.parentId}`);
           if(kind==="group"&&ref.provider==="tmdb"){
             await db.runAsync(`UPDATE granular_guide_snapshots SET status='stale',revision=revision+1 WHERE
               owner_id=? AND series_id=? AND status='accredited' AND json_extract(payload,'$.guide.id')=?`,owner,ref.parentId,ref.externalId);
@@ -213,7 +240,7 @@ async function decisionContext(db:ProgressWriteDb,owner:string,id:string) {
   const title=await identityWithDb(db,owner), refs=await listReferences(db,"unit",owner,id);
   const group=unit.group_id?await getEntity(db,"group",unit.group_id):null;
   const groupRefs=unit.group_id?await listReferences(db,"group",owner,unit.group_id):[];
-  return {title:title.title,group:group?.label??null,coordinate:JSON.parse(unit.coordinate) as ProgressPosition | EditorialEpisode,
+  return {title:title.title,group:group?.label??null,coordinate:JSON.parse(unit.coordinate) as ProgressPosition | EditorialEpisode | EditorialChapter,
     identity:JSON.stringify([title.key,unit,refs,group,groupRefs])};
 }
 async function readDecision(db:ProgressWriteDb,owner:string,id:string) {
@@ -225,7 +252,7 @@ async function writeDecision(db:ProgressWriteDb,value:BackupDecision,revision:nu
     value.itemId,value.unitId,Number(value.marked),value.consumedOn,value.updatedAt,revision);
   await touch(db,value.itemId);
 }
-export async function mergeGranularWithDb(db:ProgressWriteDb, data:GranularBackupV12, issues:GranularIssue[], titleMap:Map<string,string>,
+export async function mergeGranularWithDb(db:ProgressWriteDb, data:GranularBackupV13, issues:GranularIssue[], titleMap:Map<string,string>,
   convertV11 = false, preserveHistorical = false):Promise<GranularImport> {
   const result:GranularImport={inserted:0,preservedEqual:0,issues:[...issues],conflicts:[],changedIds:[]}, changed=new Set<string>();
   const groups=await mergeEntities(db,"group",data.groups,titleMap,new Map(),result,changed);

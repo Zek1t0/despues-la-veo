@@ -21,7 +21,8 @@ const group = (chapter, id, others = [], count = 1 + others.length) => ({
 });
 const volume = (label, chapters) => ({ volume: label, count: Object.keys(chapters).length, chapters });
 const aggregate = volumes => ({ result: "ok", volumes });
-const solo = aggregate({ 1: volume("1", { 1: group("1", 1, [2], 3) }), 2: volume("2", { 1: group("1", 3) }) });
+const solo = aggregate({ 1: volume("1", { 1: { ...group("1", 1, [2], 3), isUnavailable: true } }),
+  2: volume("2", { 1: group("1", 3) }) });
 const demon = aggregate({ 23: volume("23", { "205.5": group("205.5", 4) }) });
 const days = aggregate({ none: volume("none", { "475.5": group("475.5", 5), extra: group("none", 6) }) });
 const entry = (index, attributes = {}, mangaId = soloId) => ({
@@ -44,6 +45,7 @@ test("Aggregate conserva agrupaciones, números repetidos, fracciones y especial
   assert.deepEqual(inventory.groups.map(group => [group.volume, group.number]), [["1", "1"], ["2", "1"]]);
   assert.deepEqual(inventory.groups[0].members.map(ref => ref.externalId), [uuid(1), uuid(2)]);
   assert.equal(inventory.groups[0].reportedPublicationCount, 3);
+  assert.equal(inventory.groups[0].isUnavailable, true);
   assert.deepEqual(inventory.groups[0].representative, {
     provider: "mangadex", parentNamespace: "manga", parentId: soloId, namespace: "chapter", externalId: uuid(1),
   });
