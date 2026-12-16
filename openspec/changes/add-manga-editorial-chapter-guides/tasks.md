@@ -1,9 +1,9 @@
 ## 1. Adaptador, vinculación y contratos de proveedor
 
-- [ ] 1.1 Definir contratos de obra, agrupación, publicación y evidencia. Verificar con fixtures de los tres formatos la semántica de `id`, `others` y `count`, fracciones, números repetidos, especiales y volumen ausente. Incluir Solo Leveling con agrupaciones cuyas publicaciones tienen `isUnavailable` y comprobar que se conservan sin inferir retiro local.
-- [ ] 1.2 Incorporar el parser de Aggregate con `includeUnavailable=1` y el enriquecimiento acotado por feed. Probar UUID inválido, membresía contradictoria, pertenencia, ausencia de metadata y fecha de publicación de traducción.
-- [ ] 1.3 Incorporar la confirmación de vínculo y verificar la conversión exacta y reversible de `links.mu` base 36 al ID decimal guardado. Probar el fixture real `6z1uqw7` ↔ `15180124327`, valores por encima del límite entero seguro, tokens inválidos o ambiguos, enlace ausente o contradictorio y búsqueda por título sin asociación automática. Verificar que MangaUpdates sigue resolviendo discovery.
-- [ ] 1.4 Incorporar transporte inyectable y gates cerrados por defecto. Probar hosts, rutas, JSON válido, POWBlock HTML con y sin HTTP 200, redirección no admitida, timeout, cancelación y cero tráfico externo en TEST.
+- [x] 1.1 Definir contratos de obra, agrupación, publicación y evidencia. Verificar con fixtures de los tres formatos la semántica de `id`, `others` y `count`, fracciones, números repetidos, especiales y volumen ausente. Incluir Solo Leveling con agrupaciones cuyas publicaciones tienen `isUnavailable` y comprobar que se conservan sin inferir retiro local.
+- [x] 1.2 Incorporar el parser de Aggregate con `includeUnavailable=1` y el enriquecimiento acotado por feed. Probar UUID inválido, membresía contradictoria, pertenencia, ausencia de metadata y fecha de publicación de traducción.
+- [x] 1.3 Incorporar la confirmación de vínculo y verificar la conversión exacta y reversible de `links.mu` base 36 al ID decimal guardado. Probar el fixture real `6z1uqw7` ↔ `15180124327`, valores por encima del límite entero seguro, tokens inválidos o ambiguos, enlace ausente o contradictorio y búsqueda por título sin asociación automática. Verificar que MangaUpdates sigue resolviendo discovery.
+- [x] 1.4 Incorporar transporte inyectable y gates cerrados por defecto. Probar hosts, rutas, JSON válido, POWBlock HTML con y sin HTTP 200, redirección no admitida, timeout, cancelación y cero tráfico externo en TEST.
 
 ## 2. Identidad, persistencia y Backup v13
 
