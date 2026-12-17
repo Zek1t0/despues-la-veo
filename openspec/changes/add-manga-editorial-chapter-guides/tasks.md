@@ -14,9 +14,9 @@
 
 ## 3. Integración V4 y operaciones granulares
 
-- [ ] 3.1 Adaptar las vistas compartidas a Capítulos y Leído. Verificar resumen por fuente, apertura del último ámbito válido, fallback, posición manual, lectura offline y distinción entre agrupaciones conocidas, publicaciones y cobertura sin acreditar.
-- [ ] 3.2 Integrar Lista y Mosaico, búsqueda, fracciones y volumen opcional. Verificar ventana, orden determinista, ancla, foco y desplazamiento V4 en tamaños estrecho y amplio y con texto ampliado. Comprobar placeholders y cero solicitudes de imágenes.
-- [ ] 3.3 Integrar marcas y fechas de lectura y el marcado por rango. Probar límites entre páginas, orden ambiguo, retirados locales, revisiones obsoletas, fechas existentes y fallo después de un lote confirmado. Con el fixture de Solo Leveling, comprobar marcado individual y por rango de una agrupación inequívoca con todas sus publicaciones indisponibles. Comprobar regresiones de TMDB, anime Kitsu y Tu lista.
+- [x] 3.1 Adaptar las vistas compartidas a Capítulos y Leído. Verificar resumen por fuente, apertura del último ámbito válido, fallback, posición manual, lectura offline y distinción entre agrupaciones conocidas, publicaciones y cobertura sin acreditar.
+- [x] 3.2 Integrar Lista y Mosaico, búsqueda, fracciones y volumen opcional. Verificar ventana, orden determinista, ancla, foco y desplazamiento V4 en tamaños estrecho y amplio y con texto ampliado. Comprobar placeholders y cero solicitudes de imágenes.
+- [x] 3.3 Integrar marcas y fechas de lectura y el marcado por rango. Probar límites entre páginas, orden ambiguo, retirados locales, revisiones obsoletas, fechas existentes y fallo después de un lote confirmado. Con el fixture de Solo Leveling, comprobar marcado individual y por rango de una agrupación inequívoca con todas sus publicaciones indisponibles. Comprobar regresiones de TMDB, anime Kitsu y Tu lista.
 
 ## 4. Descarga, rendimiento y aceptación multiplataforma
 

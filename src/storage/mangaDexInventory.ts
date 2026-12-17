@@ -129,7 +129,7 @@ export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInvento
       .filter(ids => [...ids].some(id => !exact.has(id)))
       .map(ids => [...ids].sort()).sort((left, right) => left[0].localeCompare(right[0]));
     const conflicts = new Set(conflictSets.flat());
-    const known: string[] = [];
+    const known: string[] = [], unavailable: string[] = [];
     let changed = false;
     for (const { group, matches, editorial } of plans) {
       const [id] = matches;
@@ -155,10 +155,11 @@ export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInvento
         changed = true;
       }
       known.push(unitId);
+      if (group.isUnavailable === true) unavailable.push(unitId);
     }
     // The snapshot records observations only. Missing units retain their UUIDs, decisions and local retirement state.
     const payload = JSON.stringify({ kind: "mangadex-chapters", known: known.sort(), incomplete,
-      observedGroups: plans.length, conflictSets });
+      observedGroups: plans.length, conflictSets, unavailable: unavailable.sort() });
     const issues = JSON.stringify([...conflicts].sort());
     if (snapshot?.payload !== payload || snapshot.issues !== issues || snapshot.status !== "partial") {
       await connection.runAsync(`INSERT INTO granular_guide_snapshots VALUES(?,?,'',0,1,?,'partial',?,?)

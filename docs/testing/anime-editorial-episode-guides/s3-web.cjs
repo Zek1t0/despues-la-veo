@@ -203,6 +203,58 @@ function start(file,args,env){
    await wait(()=>evaluate(`document.querySelector(${selector})?.value === ${JSON.stringify(value)}`),`${label}: valor editado`);
  };
  await size(390,1000);
+ if(process.env.EDITORIAL_MANGA_S3==="1"){
+  await cdp("Page.navigate",{url:base+"/dev/granular-review?kind=mangadex"});
+  await has("44 publicaciones identificadas · Cobertura sin acreditar");
+  await stat("Leídos",0);
+  await click("Ver capítulos");
+  await has("Consulta en línea deshabilitada");
+  await has("Posición de lectura");
+  await has("Volumen 1");
+  await fill("Buscar capítulos","2,5");
+  await has("Publicaciones no disponibles");
+  await click("Marcar Cap. 2,5");
+  await has("Confirmar marcado");
+  await wait(()=>evaluate('document.activeElement?.getAttribute("aria-label")==="Confirmar"'),"foco de confirmación");
+  await click("Fecha elegida");
+  await fill("Fecha de lectura (AAAA-MM-DD)","2025-01-02");
+  await click("Confirmar");
+  await stat("Leídos",1);
+  await has("Lectura:");
+  await click("Mosaico");
+  await has("✓ Leído");
+  for(const width of [320,768,1280]){
+    await size(width,1000);
+    await wait(()=>evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Mosaico sin desborde");
+  }
+  await size(390,1000);
+  await evaluate("document.body.style.zoom='2'");
+  await wait(()=>evaluate("document.documentElement.scrollWidth<=innerWidth+1"),"Mosaico con texto ampliado");
+  await evaluate("document.body.style.zoom='1'");
+  await click("Lista");
+  await fill("Buscar capítulos","");
+  await has("44 unidades locales");
+  const scroll = id=>`document.querySelector('[data-testid="${id}"]')`;
+  const outer=scroll("granular-general-scroll"), inner=scroll("granular-inventory-scroll");
+  await evaluate(`${outer}.scrollTop=${outer}.scrollHeight`);
+  const offset=await evaluate(`${outer}.scrollTop`);
+  await evaluate(`${inner}.scrollTop=160`);
+  await wait(()=>evaluate(`${inner}.scrollTop>0&&${outer}.scrollTop===${offset}`),"desplazamiento independiente de inventario");
+  await click("Siguiente");
+  await has("Página 2 de 2");
+  await click("Volver a la obra");
+  await stat("Leídos",1);
+  await click("Ver capítulos");
+  await has("Página 2 de 2");
+  await selectSource("Tu lista");
+  await click("Volver a la obra");
+  await has("Tu lista");
+  await stat("Leídos",0);
+  assert.deepEqual(external,[]);
+  assert.deepEqual(thumbnailRequests,[]);
+  console.log("PASS MangaDex V4: resumen, posición, fracción, marcas, Lista/Mosaico, paginación, respaldo de fuente y cero red externa.");
+  return;
+ }
  if(routerTest){
   const navigateFresh=async url=>{
    await cdp("Page.navigate",{url:"about:blank"});

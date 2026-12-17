@@ -23,13 +23,15 @@ import { useAppTheme } from "../../theme/AppThemeProvider";
 import { ActionPanel, ConfirmAction } from "../ActionPanel";
 import { radius, space, type } from "../../theme/presentation";
 import { OrganizationButton as Button, OrganizationCard as Card, OrganizationError, OrganizationInput as Input, OrganizationText as Label } from "../organization/OrganizationUI";
-import { granularHeading, granularTitleEligible, kitsuGuideReferences, unitLabel } from "./GranularPreview";
+import { granularHeading, granularTitleEligible, kitsuGuideReferences, mangaDexGuideReferences, unitLabel } from "./GranularPreview";
+import { parseEditorialChapter } from "../../core/editorialChapter";
+import { readMangaDexSummary } from "../../storage/mangaDexLocalProjection";
 import { posterUrl } from "../../providers/tmdb/tmdbImages";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { admittedImageUrl, providerImagePolicy, KITSU_DEVELOPMENT_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
 import { downloadKitsuInventory, KitsuInventoryRestartRequired, readKitsuInventory, readKitsuWindow, readKitsuWindowWithDb,
   type DownloadResult } from "../../storage/kitsuInventory";
-import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, resolveGranularRangeSelection, saveGranularNavigation, saveGranularSource,
+import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readGranularSource, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, resolveGranularRangeSelection, saveGranularNavigation, saveGranularSource,
   type LocalUnitScope } from "../../storage/granularLocalNavigation";
 
 const wrap = {flexDirection:"row",flexWrap:"wrap",gap:space.sm,alignItems:"center"} as const;
@@ -37,9 +39,11 @@ const pageSize=40;
 type Screen = Awaited<ReturnType<typeof readGranularScreen>>;
 type Guide = Awaited<ReturnType<typeof readGranularGuide>>;
 type KitsuInventory = Awaited<ReturnType<typeof readKitsuInventory>>;
+type ChapterSummary = Awaited<ReturnType<typeof readMangaDexSummary>>;
 type ScopeProjection = {
   key: string; database?: ProgressDatabase; sampledAt: number; clockKey: string;
-  screen: Screen; guide: Guide | null; inventory: KitsuInventory | null; history: number; reset: { total: number; revision: number } | null;
+  screen: Screen; guide: Guide | null; inventory: KitsuInventory | null; chapters: ChapterSummary | null;
+  history: number; reset: { total: number; revision: number } | null;
 };
 function projectionClock(value: Pick<ScopeProjection,"screen"|"inventory">, now:number) {
   const checked = value.inventory?.evidence?.checkedAt;
@@ -56,6 +60,7 @@ type Editor={kind:"unit"|"range"|"group";revision:number; id?:string; mode:Progr
 const filters=[["active","Todas"],["marked","Marcadas"],["pending","Sin marcar"],["retired","Retiradas"],["announced","Anunciadas"]] as const;
 const errorText=(error:unknown)=>error instanceof Error?error.message:"No se pudo completar la operación.";
 const asInteger=(raw:string)=>/^\d+$/.test(raw.trim())?Number(raw):NaN;
+const decisionEligible=(row:GranularRow)=>!row.retired&&(row.chapterIdentity===undefined||row.chapterIdentity==="known");
 
 // The bounded inventory owns its scroll metrics instead of inheriting the outer list's.
 const InventoryListContext=(VirtualizedList as unknown as {contextType:Context<unknown>}).contextType;
@@ -83,15 +88,29 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const managementTrigger = useRef<View>(null);
   const [groupRemoval, setGroupRemoval] = useState<{id:string;label:string;revision:number}|null>(null);
   const kitsu = kitsuGuideReferences(item);
-  const [source,setSource]=useState(()=>kitsu.some(ref=>`kitsu:${ref.externalId}`===initialSource) ||
+  const mangaDex = mangaDexGuideReferences(item);
+  const validMangaDex = (value?:string) => mangaDex.some(ref=>`mangadex:${ref.externalId}`===value);
+  const [chosenSource,setSource]=useState(()=>kitsu.some(ref=>`kitsu:${ref.externalId}`===initialSource) || validMangaDex(initialSource) ||
     item.providerReferences.some(ref=>ref.provider==="tmdb"&&ref.resourceNamespace==="tv"&&ref.externalId===initialSource)||initialSource==="history"?initialSource!:"manual");
+  const source=chosenSource.startsWith("mangadex:")&&!validMangaDex(chosenSource)?"manual":chosenSource;
+  const [sourceReady,setSourceReady]=useState(initialSource!==undefined||item.medium!=="comic");
   const [season,setSeason]=useState(()=>Number.isInteger(initialSeason)&&initialSeason!>=0&&initialSeason!<=9999?initialSeason!:0);
   const [group,setGroup]=useState<string|null|undefined>(initialGroup);
   useEffect(()=>{
-    if(!active)return;
+    if(sourceReady)return;
+    let current=true;
+    void readGranularSource(item.id,database).then(saved=>{
+      if(!current||!saved)return;
+      if(saved.source==="manual"){setGroup(saved.group);return;}
+      if(saved.source.startsWith("mangadex:"))setSource(saved.source);
+    }).catch(cause=>{if(current)setError(errorText(cause));}).finally(()=>{if(current)setSourceReady(true);});
+    return ()=>{current=false;};
+  },[sourceReady,item.id,database]);
+  useEffect(()=>{
+    if(!active||!sourceReady)return;
     void saveGranularSource(item.id,{source,season,group:source==="manual"?group:undefined},database)
       .catch(cause=>setError(errorText(cause)));
-  },[active,item.id,source,season,group,database]);
+  },[active,item.id,source,season,group,database,sourceReady]);
   const [filter,setFilter]=useState<UnitFilter["status"]|"announced">("active"), [grid,setGrid]=useState(item.medium === "audiovisual" && item.primaryFormat === "tv");
   const [storedScreen,setScreen]=useState<Screen|null>(null), [guide,setGuide]=useState<Guide>(null);
   const [groups,setGroups]=useState<Screen["groups"]>([]);
@@ -105,6 +124,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const pagePending=useRef(false);
   const displayedPage=useRef<number|null>(null);
   const [inventory,setInventory]=useState<KitsuInventory|null>(null);
+  const [chapterSummary,setChapterSummary]=useState<ChapterSummary|null>(null);
   const [metadata,setMetadata]=useState<Awaited<ReturnType<typeof readKitsuWindow>>>(new Map());
   const [resetCount,setResetCount]=useState(0);
   const [historyCount,setHistoryCount]=useState(0);
@@ -152,14 +172,16 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const scope=useMemo<GuideScope|null>(()=>activeSeries?{ownerId:item.id,seriesId:activeSeries,language:"es-AR",season}:null,[item.id,activeSeries,season]);
   const animeId=kitsu.find(ref=>`kitsu:${ref.externalId}`===source)?.externalId;
   const kitsuScope=useMemo(()=>animeId?{ownerId:item.id,animeId}:null,[item.id,animeId]);
+  const mangaId=mangaDex.find(ref=>`mangadex:${ref.externalId}`===source)?.externalId;
+  const mangaScope=useMemo(()=>mangaId?{ownerId:item.id,mangaId,source:"mangadex" as const}:null,[item.id,mangaId]);
   const currentKitsuScope=useRef(kitsuScope);
   currentKitsuScope.current=kitsuScope;
   const history=source==="history";
-  const manual=!scope&&!kitsuScope&&!history;
+  const manual=!scope&&!kitsuScope&&!mangaScope&&!history;
   const remoteAllowed=!!fixtureKitsu?.load||kitsuAvailability(Platform.OS).enabled;
-  const localScope=useCallback((value:Screen|null):LocalUnitScope=>kitsuScope?{...kitsuScope,source:"kitsu"}:
+  const localScope=useCallback((value:Screen|null):LocalUnitScope=>mangaScope??(kitsuScope?{...kitsuScope,source:"kitsu"}:
     scope?{...scope,source:"tmdb",group:value?.guide?.group??null}:
-    history?{ownerId:item.id,source:"history"}:{ownerId:item.id,source:"manual",group},[item.id,scope,kitsuScope,history,group]);
+    history?{ownerId:item.id,source:"history"}:{ownerId:item.id,source:"manual",group}),[item.id,scope,kitsuScope,mangaScope,history,group]);
 
   const checkedAt=inventory?.evidence?.checkedAt;
   const clock=useGranularDay(checkedAt??storedScreen?.guide?.indexCheckedAt,checkedAt??storedScreen?.guide?.checkedAt,inventory?.nextEvidenceChange);
@@ -183,24 +205,25 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const listFilter=useMemo(()=>filtersFor(screen),[filtersFor,screen]);
 
   const reload=useCallback(async(reuse=false)=>{
-    if(!active)return;
+    if(!active||!sourceReady)return;
     const endReload=granularTimer("screen.reload");
     const generation=++loadGeneration.current;
     setLoading(true);
     try{
       const readStructure=async():Promise<ScopeProjection>=>{
         const sampledAt=Date.now();
-        const [screen,guide,inventory,historical]=await Promise.all([
+        const [screen,guide,inventory,historical,chapters]=await Promise.all([
           traceGranular("screen.structure",()=>readGranularScreen(item.id,scope,database,sampledAt,group)),
           scope?readGranularGuide(scope,database):null,
           kitsuScope?traceGranular("screen.inventory",()=>readKitsuInventory(kitsuScope,database,sampledAt)):null,
           traceGranular("screen.history",()=>readLocalUnitPage({ownerId:item.id,source:"history"}, {}, 1, 1, database)),
+          mangaScope?readMangaDexSummary(mangaScope,database):null,
         ]);
         const target=localScope(screen);
         const reset=target.source==="tmdb"&&screen.guide?.group?
           await readLocalUnitPage(target,{status:"marked"},1,1,database):null;
         return {key:scopeKey,database,sampledAt,clockKey:projectionClock({screen,inventory},sampledAt),
-          screen,guide,inventory,history:historical.total,reset};
+          screen,guide,inventory,chapters,history:historical.total,reset};
       };
       const cached=structureCache.current;
       const now=Date.now();
@@ -238,7 +261,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       if(pagePending.current||displayedPage.current!==page.page)setPageDraft(String(page.page));
       displayedPage.current=page.page;
       setInventory(kitsuInventory);setMetadata(window);setHistoryCount(structure.history);
-      setResetCount(kitsuInventory?.marked??reset?.total??(target.source==="manual"?value.manual.marked:0));
+      setChapterSummary(structure.chapters);
+      setResetCount(structure.chapters?.actionableMarked??kitsuInventory?.marked??reset?.total??(target.source==="manual"?value.manual.marked:0));
       if (selectedRevision.current!==undefined && selectedRevision.current!==page.revision) {
         setSelected({}); selectedRevision.current=undefined;
       }
@@ -250,8 +274,8 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         }
       }
     }catch(cause){if(generation===loadGeneration.current)setError(errorText(cause));}
-    finally{endReload?.();if(generation===loadGeneration.current){setLoading(false);setReadMessage("Cargando episodios…");}}
-  },[active,item.id,scope,scopeKey,group,database,filtersFor,projectionKey,localScope,kitsuScope,query,filter,today]);
+    finally{endReload?.();if(generation===loadGeneration.current){setLoading(false);setReadMessage(item.medium==="audiovisual"?"Cargando episodios…":"Cargando capítulos…");}}
+  },[active,sourceReady,item.id,item.medium,scope,scopeKey,group,database,filtersFor,projectionKey,localScope,kitsuScope,mangaScope,query,filter,today]);
   const latestReload=useRef(reload);
   latestReload.current=reload;
   useEffect(()=>{
@@ -306,7 +330,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     clearProjection();
     controller.current?.abort();
     setReadMessage("Restaurando posición…");requestedPage.current="restore";setPageDraft("");setQuery("");setDownloadOutcome(null);setInterval(null);
-    setSource(value);setSeason(number);if((value==="manual"||value==="history") && filter==="announced")setFilter("active");setGroup(undefined);setSelected({});setChoice(null);setEditor(null);setRange(null);setRows([]);
+    setSourceReady(true);setSource(value);setSeason(number);if((value==="manual"||value==="history"||value.startsWith("mangadex:")) && filter==="announced")setFilter("active");setGroup(undefined);setSelected({});setChoice(null);setEditor(null);setRange(null);setRows([]);
   }
   function downloadAnime(intent:"refresh"|"continue"){
     if(!kitsuScope||!remoteAllowed||choice||interval)return;
@@ -348,7 +372,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     return unitAvailability(kitsuScope?metadata.get(row.id)?.date??null:memberById.get(row.id)?.airDate??null,!!row.retired,today);
   }
   function openChoice(values:GranularRow[],marked:boolean,preset=false,revision=screen?.revision,bulk=false){
-    if(!screen || loading || !values.length || revision===undefined)return;
+    if(!screen || loading || !values.length || revision===undefined || (mangaScope&&values.some(row=>!decisionEligible(row))))return;
     rememberConfirmationOrigin();
     setEditor(null);setRange(null);setDateMode("none");setDate("");
     const pending={rows:values,marked,revision,scope,guideRevision:screen?.guide?.revision??null,today,preset,bulk,
@@ -488,7 +512,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const choiceDates=choice?.dates??new Map(screen?.guide?.members.map(row=>[row.unitId,row.airDate]));
   const changedUnits=choice?choiceTargets(choice):[];
   const future=choice?.marked?changedUnits.filter(row=>(choiceDates.get(row.id)??"")>choice.today):[];
-  const scopeLabel=kitsuScope?"Guía Kitsu":history?"Unidades históricas":scope?
+  const scopeLabel=mangaScope?"Guía MangaDex":kitsuScope?"Guía Kitsu":history?"Unidades históricas":scope?
     (season===0?"TMDB · Especiales":`TMDB · Temporada ${season}`):"Tu lista";
   function toggleSelection(row:GranularRow) {
     traceGranularEvent("select");
@@ -508,15 +532,18 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const groupLabel=group===undefined?"Todos los grupos":groups.find(entry=>entry.id===group)?.label??"Sin grupo";
   const groupName=(entry:Screen["groups"][number])=>groups.some(other=>other.id!==entry.id&&other.label===entry.label)
     ? entry.label+" · "+entry.id.slice(0,8) : entry.label;
-  const marked=kitsuScope?inventory?.marked:history?undefined:scope?coverage?.counted:screen?.manual.marked;
+  const chapters=currentProjection?chapterSummary:null;
+  const marked=mangaScope?chapters?.marked:kitsuScope?inventory?.marked:history?undefined:scope?coverage?.counted:screen?.manual.marked;
   const canManageManual=manual&&enabled&&!!screen;
-  const activeFilters=filters.filter(([key])=>key!=="announced"||!!scope||!!kitsuScope);
+  const activeFilters=filters.filter(([key])=>key!=="announced"||!!scope||!!kitsuScope)
+    .map(([key,label])=>[key,reading&&key==="marked"?"Leídos":reading&&key==="pending"?"Sin leer":label] as const);
   const affectedGroup=interval?.plan.scope.source==="manual"?interval.plan.scope.group:group;
   const affectedGroupLabel=affectedGroup===group?groupLabel:groups.find(entry=>entry.id===affectedGroup)?.label??"Sin grupo";
   const intervalStatus=interval?.confirmation.status();
   const intervalFuture=interval?.plan.ids.filter(unit=>unit.airDate&&unit.airDate>today)??[];
   const selection=Object.values(selected);
-  const compatible=!history&&selection.length>=1&&selection.length<=2&&selection.every(row=>!row.retired&&
+  const compatible=!history&&selection.length>=1&&selection.length<=2&&selection.every(row=>decisionEligible(row)&&
+    (!mangaScope||row.chapterOrder===1)&&
     (!kitsuScope||JSON.parse(row.coordinate).number!==null))&&(!manual||selection.length===1||selection[0].group_id===selection[1].group_id);
   const markedEndpoint=compatible&&selection.length===1&&selection[0].marked===1?selection[0].id:null;
   const markedEndpointScope=useMemo(()=>screen?localScope(screen):null,[localScope,screen]);
@@ -590,13 +617,15 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   ];
   const sourceOptions=[
     {label:"Tu lista",selected:manual,onPress:()=>switchScope("manual")},
+    ...mangaDex.map((ref,index)=>({label:mangaDex.length===1?"Guía MangaDex":`Guía MangaDex ${index+1}`,selected:mangaId===ref.externalId,
+      onPress:()=>switchScope(`mangadex:${ref.externalId}`)})),
     ...kitsu.map((ref,index)=>({label:kitsu.length===1?"Guía Kitsu":`Guía Kitsu ${index+1}`,selected:animeId===ref.externalId,
       onPress:()=>switchScope(`kitsu:${ref.externalId}`)})),
     ...(historyCount>0||history?[{label:"Unidades históricas",selected:history,onPress:()=>switchScope("history")}]:[]),
     ...tv.map((ref,index)=>({label:tv.length===1?"Guía TMDB":`Guía TMDB ${index+1}`,selected:source===ref.externalId,
       onPress:()=>switchScope(ref.externalId)})),
   ];
-  const selectablePage=enabled?rows.filter(row=>!row.retired):[];
+  const selectablePage=enabled?rows.filter(decisionEligible):[];
   const pageSelected=selectablePage.length>0&&selectablePage.every(row=>selected[row.id]);
   function togglePageSelection() {
     if (loading||busy||!screen||choice||interval||!selectablePage.length) return;
@@ -661,19 +690,20 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     <View style={{flexDirection:auxiliary?"row":"column-reverse",gap:space.md,alignItems:"stretch"}}>
       <View style={{flex:1,minWidth:0}}>
         <GranularEditorialSummary key={source} variant="full" source={scopeLabel} reading={reading} count={scope?tmdbGuide?.marked:marked}
-          known={kitsuScope?inventory?.durable:scope?tmdbGuide?.members.filter(member=>!member.retired).length:history?undefined:screen?.manual.total}
+          knownLabel={mangaScope?"Agrupaciones conocidas":undefined}
+          known={mangaScope?chapters?.known:kitsuScope?inventory?.durable:scope?tmdbGuide?.members.filter(member=>!member.retired).length:history?undefined:screen?.manual.total}
           upcoming={kitsuScope&&inventory?.evidence&&!inventory.stale&&inventory.past+inventory.currentDay+inventory.future>0
             ?inventory.future:undefined}
-          showKnownProgress={!scope}
+          showKnownProgress={!scope&&!mangaScope}
           coverage={accreditedCoverage}
           outside={screen&&marked!=null?Math.max(0,screen.marked-marked):0}
-          status={kitsuScope?{unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",
+          status={mangaScope?"Cobertura sin acreditar":kitsuScope?{unknown:"Cobertura desconocida",partial:"Cobertura parcial",terminal:"Recorrido completo",
             empty:"Consulta sin episodios"}[inventory?.coverage??"unknown"]:scope?
             (screen?.guide?.checkedAt!=null||!!screen?.guide?.members.length?coverage?.caption??"Guía parcial":
               loading?"Cargando guía…":"Guía aún no descargada"):
             manual?groupLabel:undefined}
           next={!auxiliary?nextEmission:undefined}
-          details={kitsuScope?<>
+          details={mangaScope&&chapters?<Label muted>{chapters.publications} publicaciones identificadas</Label>:kitsuScope?<>
             {inventory?.evidence&&<>
                 <Label muted>Kitsu · Consulta {new Date(inventory.evidence.checkedAt).toLocaleDateString("es-AR")}{inventory.stale?" · Información vencida":""}</Label>
                 <Label muted>{inventory.evidence.observedCount} obtenidos · {inventory.evidence.relationshipCount??"Desconocido"} en la relación · {inventory.evidence.declaredTotal??"Desconocido"} declarados</Label>
@@ -687,7 +717,9 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
             {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") &&
               <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
           </>:undefined}
-          operation={kitsuScope||scope?{
+          operation={mangaScope?{title:"Consulta en línea deshabilitada",icon:"lock-closed-outline",
+            description:chapters?.observed!=null?`${chapters.observed} agrupaciones en la última observación`:
+              chapters?.known?"Inventario disponible en este dispositivo.":"Todavía no hay capítulos guardados."}:kitsuScope||scope?{
             title:operationTitle,icon:operationIcon,active:!!downloadMessage,
             description:downloadMessage&&downloadProgress?
               downloadProgress.total!==null&&downloadProgress.records<=downloadProgress.total?
@@ -727,9 +759,9 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     <Label heading>Tu seguimiento</Label>
     <View style={{...wrap,justifyContent:"space-between"}}>
       <View style={{flex:1,minWidth:fontScale>=1.5?"100%":110}}>
-        <Input hideLabel label="Buscar unidades" placeholder="Número o título" value={query} editable={!busy&&!choice&&!interval} onChangeText={value=>{
+        <Input hideLabel label={mangaScope?"Buscar capítulos":"Buscar unidades"} placeholder={mangaScope?"Número, título o volumen":"Número o título"} value={query} editable={!busy&&!choice&&!interval} onChangeText={value=>{
           if(lock.current||value===query)return;
-          traceGranularEvent("search");clearProjection();setReadMessage(value.trim()?"Buscando episodios…":"Restaurando posición…");requestedPage.current=value.trim()?1:"restore";setQuery(value);
+          traceGranularEvent("search");clearProjection();setReadMessage(value.trim()?(reading?"Buscando capítulos…":"Buscando episodios…"):"Restaurando posición…");requestedPage.current=value.trim()?1:"restore";setQuery(value);
         }}/>
       </View>
       <View style={{...wrap,flexShrink:1}}>
@@ -737,7 +769,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
           disabled={busy||!!choice||!!interval} options={activeFilters.map(([key,label])=>({label,selected:filter===key,onPress:()=>switchFilter(key)}))}/>
         <View style={{flexDirection:"row",borderRadius:radius.control,backgroundColor:theme.global.surface}}>
           <Button icon="list-outline" label="Lista" iconOnly variant="quiet" selected={!grid} onPress={()=>changeView(false)}/>
-          <Button icon="grid-outline" label="Cuadrícula" iconOnly variant="quiet" selected={grid} onPress={()=>changeView(true)}/>
+          <Button icon="grid-outline" label={mangaScope?"Mosaico":"Cuadrícula"} iconOnly variant="quiet" selected={grid} onPress={()=>changeView(true)}/>
         </View>
       </View>
     </View>
@@ -954,6 +986,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     ListEmptyComponent={loading?null:<Label muted>{query.trim()?"Sin coincidencias en el inventario local.":"No hay unidades en este alcance."}</Label>}
     renderItem={({item:row})=>{
       const member=memberById.get(row.id), kitsuMember=metadata.get(row.id), heading=unitLabel(row);
+      const chapter=mangaScope?parseEditorialChapter(JSON.parse(row.coordinate)):null;
+      const chapterStatus=chapter?[row.retired?"Retiro local":null,row.chapterIdentity==="conflict"?"Identidad en conflicto":
+        row.chapterIdentity==="unverified"?"Identidad por verificar":null,
+        !row.chapterOrder?"Orden ambiguo":null,row.chapterUnavailable?"Publicaciones no disponibles":null].filter(Boolean).join(" · "):"";
       const title=kitsuMember?.episode.title??member?.title??row.label;
       const number=heading.match(/^[^\d]*(\d+(?:[.,]\d+)?)$/)?.[1];
       const normalizedTitle=title?.trim().toLocaleLowerCase().replace(/^(episodio|episode|ep\.|capítulo|chapter|cap\.)\s+/,"").replace(",",".");
@@ -964,11 +1000,11 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         available==="Anunciado"?"Previsto":available==="Estrenado"?"Emisión":available;
       const open=revealed===row.id;
       const marked=row.marked===1, picked=!!selected[row.id];
-      const disabled=busy||loading||!enabled||!!row.retired||!!choice||!!interval;
+      const disabled=busy||loading||!enabled||!decisionEligible(row)||!!choice||!!interval;
       const canManage=manual&&enabled;
       const detailOverview=(kitsuMember?.episode.synopsis??member?.overview)?.trim();
       const imagePolicy=fixtureArtwork?KITSU_DEVELOPMENT_IMAGE_HOSTS:providerImagePolicy("kitsu",{platform:Platform.OS,development:remoteAllowed&&!fixtureKitsu});
-      const detailImage=kitsuScope?admittedImageUrl(kitsuMember?.episode.thumbnail,imagePolicy):posterUrl(member?.image,"w342");
+      const detailImage=chapter?null:kitsuScope?admittedImageUrl(kitsuMember?.episode.thumbnail,imagePolicy):posterUrl(member?.image,"w342");
       const runtime=kitsuMember?.episode.durationMinutes??member?.runtime;
       const canReveal=!!(detailOverview||detailImage);
       const revealDetails=()=>{
@@ -977,7 +1013,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         else setRevealed(open?null:row.id);
       };
       const options=[
-        ...(!row.retired&&enabled?[{label:marked?"Desmarcar":"Marcar",disabled,onPress:()=>openChoice([row],!marked)},
+        ...(decisionEligible(row)&&enabled?[{label:marked?"Desmarcar":"Marcar",disabled,onPress:()=>openChoice([row],!marked)},
           ...(marked?[{label:"Editar fecha",disabled,onPress:()=>openChoice([row],true)}]:[])]:[]),
         ...(canManage?[{label:"Editar",disabled:busy||loading,onPress:()=>startEditor("unit",row)},
           {label:row.retired?"Reactivar":"Retirar",disabled:busy||loading,onPress:()=>run(async()=>{
@@ -1008,7 +1044,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       const horizontal=!grid&&fontScale<1.5;
       return <View ref={node=>{if(node)inventoryRows.current.set(row.id,node);else inventoryRows.current.delete(row.id);}}
         collapsable={false} testID="granular-unit-row" style={{flex:1/columns,minWidth:0,padding:space.xs}}>
-        <View style={{height:grid?((kitsuScope||scope?128:100)*Math.max(fontScale,1)+(usefulWidth/columns<220?90:50)):undefined,
+        <View style={{height:grid?((chapter?164:kitsuScope||scope?128:100)*Math.max(fontScale,1)+(usefulWidth/columns<220?90:50)):undefined,
           flexDirection:horizontal?"row":"column",alignItems:horizontal?"center":"stretch",padding:space.sm,
           borderRadius:radius.card,borderWidth:1,
           borderColor:focused===row.id?theme.global.accent:picked?theme.global.selectedBorder:theme.global.surface,
@@ -1019,17 +1055,20 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
               onError={()=>setFailedArtwork(row.id)} resizeMode="cover"
               style={{alignSelf:"flex-start",width:"100%",maxWidth:200,aspectRatio:16/9,borderRadius:radius.card}}/>}
               <Text numberOfLines={grid?2:undefined} style={[grid?type.control:type.title,{color:theme.global.accent,fontVariant:["tabular-nums"]}]}>{heading}</Text>
+              {chapter&&grid&&<Ionicons name="book-outline" size={18} color={secondary} accessible={false}/>}
+              {chapter?.volume&&<Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>Volumen {chapter.volume}</Text>}
               {label&&<Text accessibilityLabel={label} numberOfLines={grid?2:undefined} style={[type.control,{color:foreground}]}>{label}</Text>}
               <Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>
                 {runtime!=null?`${runtime} min · `:""}{marked?(reading?"✓ Leído":"✓ Visto"):(reading?"○ Sin leer":"○ Sin ver")}
                 {picked?" · Seleccionado":""}
               </Text>
-              {(editorialDate||kitsuScope||scope||row.retired===1)&&<Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>
+              {!!chapterStatus&&<Text numberOfLines={grid?2:undefined} style={[type.caption,{color:secondary}]}>{chapterStatus}</Text>}
+              {!chapter&&(editorialDate||kitsuScope||scope||row.retired===1)&&<Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>
                 {dateStatus}{editorialDate?` · ${civilDateLabel(editorialDate)}`:""}
               </Text>}
               {!grid&&kitsuMember?.episode.relativeNumber!=null&&kitsuMember.episode.relativeNumber!==kitsuMember.episode.number&&
                 <Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>N.º relativo: {kitsuMember.episode.relativeNumber.toLocaleString("es-AR",{useGrouping:false})}</Text>}
-              {!grid&&row.consumed_on&&<Text numberOfLines={grid?1:undefined} style={[type.caption,{color:secondary}]}>Consumo: {civilDateLabel(row.consumed_on)}</Text>}
+              {!grid&&row.consumed_on&&<Text style={[type.caption,{color:secondary}]}>{reading?"Lectura":"Consumo"}: {civilDateLabel(row.consumed_on)}</Text>}
               {!grid&&open&&detailOverview&&<Text style={[type.caption,{color:foreground}]}>{detailOverview}</Text>}
           </View>
           {horizontal?actions:<View style={{flexDirection:"row",flexWrap:"wrap",justifyContent:"space-between",alignItems:"center"}}>
@@ -1041,7 +1080,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
       </InventoryListContext.Provider>
       {pager}
     </>}/>
-    <ActionPanel centered triggerRef={rowMenus.get(cardDetail?.id??"")??managementTrigger} title={cardDetail?.heading??"Episodio"} visible={!!cardDetail} onClose={()=>setCardDetail(null)}>
+    <ActionPanel centered triggerRef={rowMenus.get(cardDetail?.id??"")??managementTrigger} title={cardDetail?.heading??(reading?"Capítulo":"Episodio")} visible={!!cardDetail} onClose={()=>setCardDetail(null)}>
       {cardDetail?.title&&<Label>{cardDetail.title}</Label>}
       {cardDetail?.image&&<Image accessibilityLabel={`Imagen de ${cardDetail.heading}`} source={fixtureArtwork??{uri:cardDetail.image}}
         resizeMode="cover" style={{width:"100%",aspectRatio:16/9,borderRadius:radius.card}}/>}
@@ -1072,7 +1111,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         <Label>{scopeLabel}{manual?` · ${affectedGroupLabel}`:""}{interval?.endpoint?` · Hasta ${interval.endpoint}`:""}</Label>
         {interval&&intervalStatus&&<>
           <Label>{interval.plan.ids.length} {interval.plan.reset?"marcas a quitar":"marcas nuevas"}</Label>
-          {interval.plan.reset&&<Label muted>También se quitarán sus fechas de consumo.</Label>}
+          {interval.plan.reset&&<Label muted>También se quitarán sus fechas de {reading?"lectura":"consumo"}.</Label>}
           {interval.plan.partial&&!interval.plan.reset&&<Label muted>Se marcarán solo las unidades de la guía guardada.</Label>}
           {intervalFuture.length>0&&<Label muted>Al confirmar, también autorizás marcar {intervalFuture.length} {intervalFuture.length===1?"episodio anunciado":"episodios anunciados"}.</Label>}
           {busy&&!interval.error&&<Label muted>Aplicando cambios…</Label>}
@@ -1083,11 +1122,11 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         {choice&&<>
           <Label>{changedUnits.length} unidades afectadas{busy?` · Aplicando cambios…`:""}</Label>
           {choice.preset&&<Label muted>Solo estrenados ordinarios conocidos.</Label>}
-          {!choice.marked&&<Label muted>También se quitarán sus fechas de consumo.</Label>}
+          {!choice.marked&&<Label muted>También se quitarán sus fechas de {reading?"lectura":"consumo"}.</Label>}
           {choice.marked&&<>
             <View style={wrap}>{(["none","today","date","clear"] as const).map((mode,i)=><Button key={mode} disabled={busy}
               label={["Conservar fechas","Hoy","Fecha elegida","Quitar fechas"][i]} selected={dateMode===mode} onPress={()=>setDateMode(mode)}/>)}</View>
-            {dateMode==="date"&&<Input label="Fecha de consumo (AAAA-MM-DD)" placeholder="AAAA-MM-DD" value={date} editable={!busy} onChangeText={setDate}/>}
+            {dateMode==="date"&&<Input label={reading?"Fecha de lectura (AAAA-MM-DD)":"Fecha de consumo (AAAA-MM-DD)"} placeholder="AAAA-MM-DD" value={date} editable={!busy} onChangeText={setDate}/>}
             {future.length>0&&<Label muted>Al confirmar, también autorizás marcar {future.length===1?
               `${unitLabel(future[0])}, anunciado para el ${civilDateLabel(choiceDates.get(future[0].id)!)}`:
               `${future.length} episodios anunciados`}.</Label>}

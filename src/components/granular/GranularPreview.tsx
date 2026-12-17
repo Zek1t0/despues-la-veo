@@ -14,6 +14,8 @@ import { OrganizationButton, OrganizationError, OrganizationText } from "../orga
 import { GranularEditorialSummary } from "./GranularEditorialSummary";
 import { ObservedPersonalProgress } from "../progress/ObservedPersonalProgress";
 import { parseEditorialEpisode } from "../../core/editorialEpisode";
+import { parseEditorialChapter, supportsEditorialChapters } from "../../core/editorialChapter";
+import { readMangaDexSummary } from "../../storage/mangaDexLocalProjection";
 import { readKitsuInventory } from "../../storage/kitsuInventory";
 import { readGranularSource, readLocalUnitPage, type GranularSourcePreference } from "../../storage/granularLocalNavigation";
 
@@ -26,6 +28,11 @@ export function kitsuGuideReferences(item: SavedTitleWithProviderReferences) {
 export function granularHeading(item: SavedTitleWithProviderReferences) {
   return item.medium==="audiovisual" ? "Episodios" : "Capítulos";
 }
+export function mangaDexGuideReferences(item: SavedTitleWithProviderReferences) {
+  return supportsEditorialChapters(item) && progressEligibility(item)!=="none" ? item.providerReferences.filter(ref =>
+    ref.provider === "mangadex" && ref.resourceNamespace === "manga" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(ref.externalId)) : [];
+}
 export function granularTitleEligible(item: SavedTitleWithProviderReferences) {
   return item.medium==="literature" || progressEligibility(item)!=="none";
 }
@@ -35,12 +42,22 @@ export function unitLabel(row: Pick<GranularRow, "coordinate">) {
     const number = parseEditorialEpisode(raw).number;
     return number === null ? "Episodio sin número" : `Ep. ${number.toLocaleString("es-AR", { useGrouping: false, maximumSignificantDigits: 17 })}`;
   }
+  if (raw?.kind === "chapter") {
+    const {number}=parseEditorialChapter(raw);
+    return number===null?"Capítulo sin número":`Cap. ${number.replace(".",",")}`;
+  }
   const coordinate=parseProgressPosition(raw);
   return coordinate ? progressPositionLabel(coordinate,true) : "";
 }
 
 async function readPreview(item:SavedTitleWithProviderReferences,database?:ProgressDatabase){
   const saved=await readGranularSource(item.id,database);
+  const mangaDex = saved && mangaDexGuideReferences(item).find(ref=>`mangadex:${ref.externalId}`===saved.source);
+  if (mangaDex) {
+    const summary=await readMangaDexSummary({ownerId:item.id,mangaId:mangaDex.externalId},database);
+    return {scope:saved,label:"Guía MangaDex",count:summary.marked,known:summary.known,
+      showKnownProgress:false,status:`${summary.publications} publicaciones identificadas · Cobertura sin acreditar`};
+  }
   if(saved?.source.startsWith("kitsu:")&&kitsuGuideReferences(item).some(ref=>`kitsu:${ref.externalId}`===saved.source)){
     const inventory=await readKitsuInventory({ownerId:item.id,animeId:saved.source.slice(6)},database);
     const upcoming=inventory.evidence&&!inventory.stale&&inventory.past+inventory.currentDay+inventory.future>0?inventory.future:undefined;
@@ -104,6 +121,7 @@ export function GranularPreview({ item, isolated = false, database, onOpen, acti
     {link}
   </>;
   return <GranularEditorialSummary variant="compact" source={summary.label} reading={item.medium!=="audiovisual"}
+    knownLabel={summary.scope.source.startsWith("mangadex:")?"Agrupaciones conocidas":undefined}
     count={summary.count} known={summary.known} upcoming={boundaryPassed?undefined:summary.upcoming}
     coverage={summary.coverage} showKnownProgress={summary.showKnownProgress}
     status={summary.status} next={!boundaryPassed&&summary.next?<OrganizationText muted>Próxima emisión prevista · {civilDateLabel(summary.next)}</OrganizationText>:undefined}>

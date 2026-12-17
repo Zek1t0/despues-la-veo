@@ -5,6 +5,8 @@ import { initDb } from "./db";
 import { publishLibraryInvalidation } from "./libraryInvalidation";
 import { getProgressClassificationWithDb, type ProgressDatabase, type ProgressWriteDb } from "./personalProgressRepo";
 import { runSerializedStorageMutation } from "./storageMutationQueue";
+import { mangaDexIdentityKnown } from "./mangaDexLocalProjection";
+import { parseEditorialChapter, supportsEditorialChapters } from "../core/editorialChapter";
 
 type Reference = { provider: string; parentNamespace: string; parentId: string; namespace: string; externalId: string };
 type Identity = { ownerId: string; id?: string; reference?: Reference };
@@ -169,7 +171,9 @@ export function retireGranularUnit(owner: string, id: string, retired: boolean, 
 
 export type PageCursor = { owner: string; revision: number; order: [number, number, number, string, string] };
 export type UnitFilter = { unitIds?: readonly string[]; group?: string | null; source?: "manual" | "tmdb"; seriesId?: string; season?: number; status?: "marked" | "pending" | "retired" | "active" };
-export type GranularRow = UnitRow & Partial<DecisionRow>;
+export type GranularRow = UnitRow & Partial<DecisionRow> & {
+  chapterIdentity?: "known" | "conflict" | "unverified"; chapterOrder?: number; chapterUnavailable?: number;
+};
 export function listGranularUnits(owner: string, limit: number, cursor: PageCursor | null = null, db?: ProgressDatabase, filter: UnitFilter = {}) {
   return runSerializedStorageMutation(async () => {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error("Tamaño de página inválido.");
@@ -231,6 +235,13 @@ export function setGranularDecisions(owner: string, expectedListRevision: number
               AND p.provider=r.provider AND p.resource_namespace=r.parent_namespace AND p.external_id=r.parent_id
             WHERE r.owner_id=? AND r.entity_id=? AND r.provider='kitsu' AND r.parent_namespace='anime' AND r.namespace='episode'`,
             owner, row.id)) conflict();
+      } else if (raw.kind === "chapter") {
+        parseEditorialChapter(raw);
+        const eligibility = progressEligibility(classification);
+        if (!supportsEditorialChapters(classification) || eligibility === "none" ||
+            (eligibility === "explicit" && !currentState.enabled) || currentState.revision !== expectedListRevision ||
+            !await connection.getFirstAsync(`SELECT 1 FROM granular_units u
+              WHERE u.owner_id=? AND u.id=? AND ${mangaDexIdentityKnown}`, owner, row.id)) conflict();
       } else {
         const position = parseProgressPosition(raw);
         if (!position || !granularCompatible(classification, position, !!currentState.enabled)) conflict();

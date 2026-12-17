@@ -6,16 +6,19 @@ import { initDb } from "./db";
 import { setGranularDecisions, state, type GranularRow } from "./granularRepo";
 import type { ProgressDatabase, ProgressWriteDb } from "./personalProgressRepo";
 import { runSerializedStorageMutation } from "./storageMutationQueue";
+import { mangaDexChapterKind, mangaDexChapterReference, mangaDexIdentityConflict, mangaDexIdentityKnown,
+  mangaDexOrderKnown, mangaDexUnavailable } from "./mangaDexLocalProjection";
 
 export type LocalUnitScope = { ownerId: string } & (
   { source: "manual"; group?: string | null } |
   { source: "history" } |
   { source: "tmdb"; seriesId: string; season: number; group?: string | null; language?: string } |
-  { source: "kitsu"; animeId: string }
+  { source: "kitsu"; animeId: string } |
+  { source: "mangadex"; mangaId: string }
 );
 export type LocalUnitFilter = { query?: string; status?: "active" | "retired" | "marked" | "pending"; unitIds?: readonly string[]; announcedAfter?: string };
 type SqlValue = string | number | null;
-type Row = GranularRow & { editorialNumber: number | null; airDate: string | null };
+type Row = GranularRow & { editorialNumber: number | null; rangeEligible: number };
 type Page = { revision: number; page: number; pages: number; total: number; rows: GranularRow[] };
 
 function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = false) {
@@ -58,6 +61,12 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = fa
       values.push(scope.ownerId, `kitsu:anime:${scope.animeId}`, filter.announcedAfter, scope.ownerId, scope.animeId);
     }
   }
+  if (scope.source === "mangadex") {
+    predicates.push(mangaDexChapterKind, `EXISTS(${reference} AND ${mangaDexChapterReference} AND r.parent_id=?)`,
+      `EXISTS(SELECT 1 FROM media_provider_references p WHERE p.saved_title_id=u.owner_id
+        AND p.provider='mangadex' AND p.resource_namespace='manga' AND p.external_id=?)`);
+    values.push(scope.mangaId, scope.mangaId);
+  }
   if (filter.status === "active") predicates.push("u.retired=0");
   if (filter.status === "retired") predicates.push("u.retired=1");
   if (filter.status === "marked") predicates.push("u.retired=0 AND d.marked=1");
@@ -71,7 +80,7 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = fa
       if (scope.source === "kitsu") {
         text.push(`${editorialNumber}=? OR json_extract(u.coordinate,'$.relativeNumber')=?`);
         values.push(Number(numeric), Number(numeric));
-      } else {
+      } else if (scope.source !== "mangadex") {
         if (!numeric.includes(".")) {
           text.push("u.sort_kind IN (0,1) AND u.sort_whole=?");
           values.push(Number(numeric));
@@ -82,6 +91,15 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = fa
         }
       }
     }
+    if (scope.source === "mangadex") {
+      text.push(`${editorialNumber}=? OR instr(lower('volumen '||json_extract(u.coordinate,'$.volume')),lower(?))>0`);
+      values.push(numeric, query);
+      if (/^\d{1,6}(?:\.\d{1,6})?$/.test(numeric)) {
+        const [whole, fraction = ""] = canonicalChapter(numeric).split(".");
+        text.push("u.sort_kind=2 AND u.sort_whole=? AND u.sort_fraction=?");
+        values.push(Number(whole), fraction.padEnd(6, "0"));
+      }
+    }
     predicates.push(`(${text.map(term => `(${term})`).join(" OR ")})`);
   }
   return {
@@ -90,11 +108,17 @@ function selection(scope: LocalUnitScope, filter: LocalUnitFilter, pageRead = fa
     order: scope.source === "kitsu" ? `${editorialNumber} IS NULL,${editorialNumber},u.id` :
       "u.sort_kind,u.sort_group,u.sort_whole,u.sort_fraction,u.id",
     editorialNumber,
+    rangeEligible: scope.source === "mangadex" ? `${mangaDexIdentityKnown} AND ${mangaDexOrderKnown}` :
+      scope.source === "kitsu" ? `${editorialNumber} IS NOT NULL` : "1",
+    chapterFields: scope.source === "mangadex" ?
+      `,CASE WHEN ${mangaDexIdentityConflict} THEN 'conflict' WHEN ${mangaDexIdentityKnown} THEN 'known' ELSE 'unverified' END AS chapterIdentity,
+        ${mangaDexOrderKnown} AS chapterOrder,${mangaDexUnavailable} AS chapterUnavailable` : "",
   };
 }
 
 function preferenceKey(scope: LocalUnitScope) {
   return "granular.navigation:" + JSON.stringify([scope.ownerId, scope.source, scope.source === "kitsu" ? scope.animeId :
+    scope.source === "mangadex" ? scope.mangaId :
     scope.source === "tmdb" ? [scope.seriesId, scope.season, scope.language ?? "es-AR", scope.group === undefined ? "all" : scope.group] :
       [scope.source === "manual" && scope.group !== undefined ? scope.group : "all"]]);
 }
@@ -168,7 +192,7 @@ export async function readLocalUnitPage(scope: LocalUnitScope, filter: LocalUnit
         current = Math.min(current, Math.max(1, pages));
       }
       if (current > Math.max(1, pages)) throw Error("Página fuera del inventario local.");
-      const rows = await db.getAllAsync<GranularRow>(`SELECT u.*,d.marked,d.consumed_on,d.revision,d.updated_at ${q.from}
+      const rows = await db.getAllAsync<GranularRow>(`SELECT u.*,d.marked,d.consumed_on,d.revision,d.updated_at ${q.chapterFields} ${q.from}
         ORDER BY ${q.order} LIMIT ? OFFSET ?`, ...q.values, limit, (current - 1) * limit);
       page = { revision, page: current, pages, total, rows };
     });
@@ -207,12 +231,13 @@ export async function readHistoricalUnitDates(ownerId: string, ids: readonly str
 export async function assertLocalUnitSelectionWithDb(db: ProgressWriteDb, scope: LocalUnitScope, ids: readonly string[]) {
   const q = selection(scope,{status:"active"});
   const result = await db.getFirstAsync<{total:number}>(`SELECT count(*) AS total ${q.from}
+    ${scope.source === "mangadex" ? `AND ${mangaDexIdentityKnown}` : ""}
     AND u.id IN (SELECT value FROM json_each(?))`,...q.values,JSON.stringify(ids));
   if(result?.total!==ids.length)throw Error("El conjunto de unidades elegibles cambió.");
 }
 
 async function airDates(db: ProgressWriteDb, scope: LocalUnitScope): Promise<Map<string, string>> {
-  if (scope.source === "manual" || scope.source === "history") return new Map();
+  if (scope.source === "manual" || scope.source === "history" || scope.source === "mangadex") return new Map();
   if (scope.source === "tmdb") {
     const row = await db.getFirstAsync<{ payload: string }>(`SELECT payload FROM granular_guide_snapshots
       WHERE owner_id=? AND series_id=? AND season=? AND language=?`, scope.ownerId, scope.seriesId, scope.season, scope.language ?? "es-AR");
@@ -250,9 +275,9 @@ async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly
     await db.withTransactionAsync(async () => {
       const { revision } = await state(db, scope.ownerId);
       const q = selection(scope, {});
-      const targets = await db.getAllAsync<Row>(`SELECT u.*, ${q.editorialNumber} AS editorialNumber ${q.from}
+      const targets = await db.getAllAsync<Row>(`SELECT u.*, ${q.editorialNumber} AS editorialNumber,(${q.rangeEligible}) AS rangeEligible ${q.from}
         AND u.id IN (SELECT value FROM json_each(?)) ORDER BY ${q.order}`, ...q.values, JSON.stringify(endpoints));
-      if (targets.length !== endpoints.length || targets.some(row => row.retired || (scope.source === "kitsu" && row.editorialNumber === null))) {
+      if (targets.length !== endpoints.length || targets.some(row => row.retired || !row.rangeEligible)) {
         throw Error("Extremo no elegible.");
       }
       const lower = targets.length === 2 ? targets[0] : null;
@@ -269,23 +294,23 @@ async function resolveGranularInterval(scope: LocalUnitScope, selected: readonly
       if (selectionRevision !== undefined) {
         if (revision !== selectionRevision) throw Error("Cambió el inventario. Volvé a seleccionar los límites.");
         provisional = await db.getAllAsync<GranularRow>(
-          `SELECT u.*,d.marked,d.consumed_on,d.revision,d.updated_at ${range.from} ${boundary}
-            AND u.retired=0 ORDER BY ${range.order}`, ...args);
+          `SELECT u.*,d.marked,d.consumed_on,d.revision,d.updated_at ${range.chapterFields} ${range.from} ${boundary}
+            AND u.retired=0 AND (${range.rangeEligible}) ORDER BY ${range.order}`, ...args);
         return;
       }
       if (previewOnly) {
         const pending = await db.getFirstAsync<{found:number}>(`SELECT 1 AS found ${range.from} ${boundary}
-          AND u.retired=0 AND COALESCE(d.marked,0)=0 LIMIT 1`,...args);
+          AND u.retired=0 AND (${range.rangeEligible}) AND COALESCE(d.marked,0)=0 LIMIT 1`,...args);
         result = {scope:rangeScope,revision,ids:[],hidden:0,excluded:0,partial:false};
         hasPending = !!pending;
         return;
       }
-      const rows = await db.getAllAsync<{ id: string; marked: number | null; revision: number | null; retired: number }>(
-        `SELECT u.id,d.marked,d.revision,u.retired ${range.from} ${boundary} ORDER BY ${range.order}`, ...args);
+      const rows = await db.getAllAsync<{ id: string; marked: number | null; revision: number | null; retired: number; rangeEligible: number }>(
+        `SELECT u.id,d.marked,d.revision,u.retired,(${range.rangeEligible}) AS rangeEligible ${range.from} ${boundary} ORDER BY ${range.order}`, ...args);
       const dates = await airDates(db, rangeScope), shown = new Set(visible);
-      const ids = rows.filter(row => !row.retired && row.marked !== 1)
+      const ids = rows.filter(row => !row.retired && row.rangeEligible && row.marked !== 1)
         .map(row => ({ unitId: row.id, expectedRevision: row.revision, airDate: dates.get(row.id) ?? null }));
-      let partial = scope.source === "kitsu";
+      let partial = scope.source === "kitsu" || scope.source === "mangadex";
       if (scope.source === "tmdb") {
         const cache = await db.getFirstAsync<{ status: string; checked_at: number }>(`SELECT status,checked_at FROM granular_guide_snapshots
           WHERE owner_id=? AND series_id=? AND season=? AND language=?`, scope.ownerId, scope.seriesId, scope.season, scope.language ?? "es-AR");
@@ -323,7 +348,7 @@ export async function prepareGranularReset(scope: LocalUnitScope, visible: reado
       const {revision} = await state(db,scope.ownerId);
       const q = selection(scope,{status:"marked"});
       const rows = await db.getAllAsync<{id:string; revision:number}>(
-        `SELECT u.id,d.revision ${q.from} ORDER BY ${q.order}`,...q.values);
+        `SELECT u.id,d.revision ${q.from} ${scope.source === "mangadex" ? `AND ${mangaDexIdentityKnown}` : ""} ORDER BY ${q.order}`,...q.values);
       const shown = new Set(visible);
       const ids = rows.map(row => Object.freeze({unitId:row.id,expectedRevision:row.revision,airDate:null}));
       plan = Object.freeze({scope:Object.freeze({...scope}),revision,ids:Object.freeze(ids),reset:true,
@@ -354,9 +379,9 @@ export function createGranularIntervalConfirmation(plan: Interval, database?: Pr
         database, now, async db => {
           if ((await state(db, scope.ownerId)).revision !== revision) throw Error("La revisión granular cambió.");
           const q = selection(scope, { status: plan.reset ? "marked" : "pending" });
-          const numberPredicate = !plan.reset && scope.source === "kitsu" ? `AND ${q.editorialNumber} IS NOT NULL` : "";
+          const eligibility = !plan.reset ? q.rangeEligible : scope.source === "mangadex" ? mangaDexIdentityKnown : "1";
           const result = await db.getFirstAsync<{ total: number }>(`SELECT count(*) AS total ${q.from}
-            ${numberPredicate} AND u.id IN (SELECT value FROM json_each(?))`,
+            AND (${eligibility}) AND u.id IN (SELECT value FROM json_each(?))`,
             ...q.values, JSON.stringify(batches[index].map(unit => unit.unitId)));
           if (result?.total !== batches[index].length) throw Error("El conjunto de unidades elegibles cambió.");
           if (plan.reset) return;

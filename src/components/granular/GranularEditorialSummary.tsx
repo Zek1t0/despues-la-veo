@@ -6,7 +6,7 @@ import { radius, space, type } from "../../theme/presentation";
 import { OrganizationButton, OrganizationCard, OrganizationText } from "../organization/OrganizationUI";
 
 export function GranularEditorialSummary({ variant, source, count, known, upcoming, coverage, showKnownProgress = true, outside = 0,
-  reading, status, next, details, operation, children }: {
+  reading, knownLabel = "Conocidos", status, next, details, operation, children }: {
   variant: "full" | "compact";
   source: string;
   count?: number;
@@ -16,6 +16,7 @@ export function GranularEditorialSummary({ variant, source, count, known, upcomi
   outside?: number;
   showKnownProgress?: boolean;
   reading: boolean;
+  knownLabel?: string;
   status?: string;
   next?: ReactNode;
   details?: ReactNode;
@@ -31,7 +32,7 @@ export function GranularEditorialSummary({ variant, source, count, known, upcomi
   const ratio = coverage?.percent ?? (showKnownProgress && count != null && known != null && known > 0 ? Math.min(100, 100 * count / known) : null);
   const indicators = [
     { label: reading ? "Leídos" : "Vistos", value: count },
-    { label: "Conocidos", value: known },
+    { label: knownLabel, value: known },
     ...(upcoming == null ? [] : [{ label: "Próximos", value: upcoming }]),
   ];
   return <OrganizationCard style={{ borderRadius: radius.card, gap: space.sm }}>
