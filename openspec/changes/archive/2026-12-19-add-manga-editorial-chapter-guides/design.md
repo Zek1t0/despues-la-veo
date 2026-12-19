@@ -1,6 +1,6 @@
 ## Context
 
-El change archivado de [anime](../archive/2026-12-14-add-anime-editorial-episode-guides/design.md) aporta V4, operaciones por revisión y transporte acotado. La guía de lectura usa esos contratos compartidos. La referencia de comparación son las 31 especificaciones principales vigentes.
+El change archivado de [anime](../2026-12-14-add-anime-editorial-episode-guides/design.md) aporta V4, operaciones por revisión y transporte acotado. La guía de lectura usa esos contratos compartidos. La referencia de comparación son las 31 especificaciones principales vigentes.
 
 ### Evidencia directa aportada por el usuario
 
@@ -63,4 +63,4 @@ La aceptación de desarrollo aprobada comprende revisión manual Web, el sondeo 
 
 SQLite mantiene v10 → v10, sin migración ni DDL. Backup pasa de exportación v12 a v13 y conserva lectura v1–v12. Verificar exportación e importación en bases descartables, antes y después de escribir capítulos. Para revertir antes de escrituras, desactivar la entrada y volver al binario previo. Después de escrituras, conservar una copia v13 con un lector compatible y restaurar la copia anterior a la primera escritura en almacenamiento separado si se necesita volver al binario previo. La copia anterior no incluye actividad posterior, que queda resguardada en v13.
 
-Los gates de producción permanecen cerrados. Antes de distribución pública siguen siendo obligatorios la sonda nativa de transporte MangaDex en Android de desarrollo aislado y la ejecución del APK candidato Android release con almacenamiento descartable según el [checklist archivado](../../../docs/testing/anime-editorial-episode-guides/s4-validation.md#requisito-obligatorio-antes-de-distribución-pública). Registrar el resultado real del sondeo, plataforma y User-Agent configurado, respetando límites y bloqueos. Comprobar además lectura mixta v13 offline, gates Kitsu y MangaDex cerrados, ausencia de MediaReview, ausencia de solicitudes automáticas o arte y registrar versión, hash, entorno y resultados.
+Los gates de producción permanecen cerrados. Antes de distribución pública siguen siendo obligatorios la sonda nativa de transporte MangaDex en Android de desarrollo aislado y la ejecución del APK candidato Android release con almacenamiento descartable según el [checklist archivado](../../../../docs/testing/anime-editorial-episode-guides/s4-validation.md#requisito-obligatorio-antes-de-distribución-pública). Registrar el resultado real del sondeo, plataforma y User-Agent configurado, respetando límites y bloqueos. Comprobar además lectura mixta v13 offline, gates Kitsu y MangaDex cerrados, ausencia de MediaReview, ausencia de solicitudes automáticas o arte y registrar versión, hash, entorno y resultados.
