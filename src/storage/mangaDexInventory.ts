@@ -2,11 +2,17 @@ import { chapterEditorialOrder, isEditorialChapter, isMangaDexChapterReference, 
   parseEditorialChapter, supportsEditorialChapters, type EditorialChapter } from "../core/editorialChapter";
 import { newGranularUuid } from "../core/granularTracking";
 import type { MangaDexInventory } from "../providers/mangadex/editorialChapters";
-import { mangaDexUuid } from "../providers/mangadex/editorialChapters";
+import { mangaDexUuid, MANGADEX_FEED_LIMIT, type MangaDexPublicationReference, type MangaDexPublication,
+  type MangaDexFeedScope } from "../providers/mangadex/editorialChapters";
+import { MangaDexError } from "../providers/mangadex/errors";
 import type { prepareMangaDexLink } from "../providers/mangadex/linking";
 import { attachReference, mutation, state, touch } from "./granularRepo";
 import { getProgressClassificationWithDb, type ProgressDatabase, type ProgressReadDb } from "./personalProgressRepo";
 import { attachProviderReferenceWithDb, listProviderReferencesForSavedTitleWithDb } from "./savedTitleStorage";
+import { initDb } from "./db";
+import { runSerializedStorageMutation } from "./storageMutationQueue";
+import { metadataText } from "../core/metadataValidation";
+import { writeGranularSource } from "./granularLocalNavigation";
 
 type Scope = Readonly<{ ownerId: string; mangaId: string }>;
 const scopeParams = ({ ownerId, mangaId }: Scope) => [ownerId, mangaId] as const;
@@ -35,6 +41,7 @@ export function confirmMangaDexWorkLink(ownerId: string, candidate: ReturnType<t
     if (existing.some(ref => ref.externalId !== reference.externalId)) throw Error("El título ya tiene otro vínculo MangaDex.");
     if (existing.length) return { changed: false, value: reference };
     await attachProviderReferenceWithDb(connection, reference, ownerId);
+    await writeGranularSource(ownerId, { source: `mangadex:${reference.externalId}`, season: 0 }, connection);
     await touch(connection, ownerId);
     return { changed: true, value: reference };
   });
@@ -65,9 +72,19 @@ export async function readMangaDexChapters(db: ProgressReadDb, scope: Scope) {
   return [...(await readMembers(db, scope)).chapters.values()];
 }
 
+type Feed = { offset: number | null; memberUnits: [string, string][]; seen: string[];
+  publications: MangaDexPublication[] };
+type FeedPayload = { kind: string; feed?: Feed };
+export const MANGADEX_FEED_MAX_ROWS = 400;
+export function checkMangaDexCancelled(signal?: AbortSignal) {
+  if (signal?.aborted) throw new MangaDexError("cancelled");
+}
+
 /** Commits one observed aggregate. Local decisions and existing references are append-only here. */
-export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInventory, expectedRevision: number, db?: ProgressDatabase) {
+export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInventory, expectedRevision: number, db?: ProgressDatabase,
+  download?: { signal: AbortSignal }) {
   return mutation(scope.ownerId, db, async connection => {
+    checkMangaDexCancelled(download?.signal);
     await assertScope(connection, scope);
     const current = await state(connection, scope.ownerId);
     if (inventory.mangaId !== scope.mangaId || current.revision !== expectedRevision) {
@@ -130,6 +147,7 @@ export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInvento
       .map(ids => [...ids].sort()).sort((left, right) => left[0].localeCompare(right[0]));
     const conflicts = new Set(conflictSets.flat());
     const known: string[] = [], unavailable: string[] = [];
+    const memberUnits: Feed["memberUnits"] = [];
     let changed = false;
     for (const { group, matches, editorial } of plans) {
       const [id] = matches;
@@ -155,11 +173,14 @@ export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInvento
         changed = true;
       }
       known.push(unitId);
+      if (download) for (const member of group.members) memberUnits.push([member.externalId, unitId]);
       if (group.isUnavailable === true) unavailable.push(unitId);
     }
     // The snapshot records observations only. Missing units retain their UUIDs, decisions and local retirement state.
+    const feed: Feed | undefined = download && memberUnits.length ?
+      { offset: 0, memberUnits, seen: [], publications: [] } : undefined;
     const payload = JSON.stringify({ kind: "mangadex-chapters", known: known.sort(), incomplete,
-      observedGroups: plans.length, conflictSets, unavailable: unavailable.sort() });
+      observedGroups: plans.length, conflictSets, unavailable: unavailable.sort(), feed });
     const issues = JSON.stringify([...conflicts].sort());
     if (snapshot?.payload !== payload || snapshot.issues !== issues || snapshot.status !== "partial") {
       await connection.runAsync(`INSERT INTO granular_guide_snapshots VALUES(?,?,'',0,1,?,'partial',?,?)
@@ -168,6 +189,74 @@ export function commitMangaDexInventory(scope: Scope, inventory: MangaDexInvento
       changed = true;
     }
     if (changed) await touch(connection, scope.ownerId);
+    checkMangaDexCancelled(download?.signal);
     return { changed, value: { known, conflicts: [...conflicts], incomplete, revision: current.revision + Number(changed) } };
+  });
+}
+
+async function readFeedSnapshot(db: ProgressReadDb, scope: Scope) {
+  const snapshot = await db.getFirstAsync<{ payload: string; revision: number }>(
+    `SELECT payload,revision FROM granular_guide_snapshots WHERE owner_id=? AND series_id=? AND language='' AND season=0
+      AND status='partial'`, scope.ownerId, mangaDexGuideKey(scope.mangaId));
+  if (!snapshot) return null;
+  const payload = JSON.parse(snapshot.payload) as FeedPayload;
+  return payload.kind === "mangadex-chapters" && payload.feed ? { snapshot, payload, feed: payload.feed } : null;
+}
+
+export function readMangaDexDownload(scope: Scope, db?: ProgressDatabase) {
+  return runSerializedStorageMutation(async () => {
+    const connection = db ?? await initDb();
+    await assertScope(connection, scope);
+    const current = await readFeedSnapshot(connection, scope);
+    const { revision } = await state(connection, scope.ownerId);
+    if (!current) return { revision, feed: null };
+    const members: MangaDexPublicationReference[] = current.feed.memberUnits.map(([externalId]) => ({
+      provider: "mangadex", parentNamespace: "manga", parentId: scope.mangaId, namespace: "chapter", externalId,
+    }));
+    const target: MangaDexFeedScope = { mangaId: scope.mangaId, groups: [{ members }] };
+    return { revision, feed: { offset: current.feed.offset, snapshotRevision: current.snapshot.revision, target } };
+  });
+}
+
+export function commitMangaDexFeedPage(scope: Scope, expected: { revision: number; snapshotRevision: number; offset: number },
+  page: { nextOffset: number | null; seen: readonly string[]; publications: readonly MangaDexPublication[] },
+  signal: AbortSignal, db?: ProgressDatabase) {
+  return mutation(scope.ownerId, db, async connection => {
+    checkMangaDexCancelled(signal);
+    await assertScope(connection, scope);
+    const current = await readFeedSnapshot(connection, scope);
+    if (!current || current.snapshot.revision !== expected.snapshotRevision || current.feed.offset !== expected.offset ||
+        (await state(connection, scope.ownerId)).revision !== expected.revision) throw Error("La obra o revisión MangaDex cambió.");
+    const seen = new Set(current.feed.seen);
+    if (page.seen.length > MANGADEX_FEED_LIMIT ||
+        (page.nextOffset !== null && page.nextOffset !== expected.offset + MANGADEX_FEED_LIMIT)) {
+      throw new MangaDexError("invalid-response");
+    }
+    for (const id of page.seen) {
+      if (seen.has(id)) throw new MangaDexError("invalid-response");
+      seen.add(id);
+    }
+    const members = new Map(current.feed.memberUnits);
+    const pageIds = new Set(page.seen);
+    for (const publication of page.publications) {
+      const ref = publication.reference;
+      const unitId = members.get(ref.externalId);
+      if (!unitId || !pageIds.has(ref.externalId) || !isMangaDexChapterReference(ref) || ref.parentId !== scope.mangaId) {
+        throw new MangaDexError("invalid-response");
+      }
+      if (metadataText(publication.title, 120) && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\uD800-\uDFFF]/u.test(publication.title)) {
+        await connection.runAsync("UPDATE granular_units SET label=? WHERE owner_id=? AND id=? AND label IS NULL",
+          publication.title, scope.ownerId, unitId);
+      }
+    }
+    current.feed.publications.push(...page.publications);
+    current.feed.seen = [...seen];
+    current.feed.offset = page.nextOffset !== null && page.nextOffset < MANGADEX_FEED_MAX_ROWS ? page.nextOffset : null;
+    await connection.runAsync(`UPDATE granular_guide_snapshots SET payload=?,revision=revision+1
+      WHERE owner_id=? AND series_id=? AND language='' AND season=0`,
+    JSON.stringify(current.payload), scope.ownerId, mangaDexGuideKey(scope.mangaId));
+    await touch(connection, scope.ownerId);
+    checkMangaDexCancelled(signal);
+    return { changed: true, value: current.feed.offset };
   });
 }

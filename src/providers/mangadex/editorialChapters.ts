@@ -85,7 +85,8 @@ export function parseMangaDexAggregate(value: unknown, mangaId: string): MangaDe
   return { mangaId, groups, coverage: "unaccredited" };
 }
 
-export function parseMangaDexFeedPage(value: unknown, inventory: MangaDexInventory, offset: number) {
+export type MangaDexFeedScope = { mangaId: string; groups: readonly Pick<MangaDexChapterGroup, "members">[] };
+export function parseMangaDexFeedPage(value: unknown, inventory: MangaDexFeedScope, offset: number) {
   const page = object(value);
   const { data, total, limit } = page;
   if (page.result !== "ok" || page.response !== "collection" || !Array.isArray(data) || page.offset !== offset ||
@@ -116,6 +117,6 @@ export function parseMangaDexFeedPage(value: unknown, inventory: MangaDexInvento
       isUnavailable: typeof attributes.isUnavailable === "boolean" ? attributes.isUnavailable : null });
   }
   const next = offset + limit;
-  return { publications, nextOffset: data.length === limit && next < total &&
+  return { publications, seen: [...seen], nextOffset: data.length === limit && next < total &&
     next + limit <= MANGADEX_FEED_RESULT_LIMIT ? next : null };
 }

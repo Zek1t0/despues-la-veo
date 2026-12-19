@@ -1,5 +1,6 @@
 import { OptionMenu } from "../../src/components/organization/OptionMenu";
 import { GranularPreview, granularTitleEligible } from "../../src/components/granular/GranularPreview";
+import { MangaDexLink } from "../../src/components/granular/MangaDexLink";
 import { OrganizationButton, OrganizationInput } from "../../src/components/organization/OrganizationUI";
 import { PersonalProgressSection } from "../../src/components/progress/PersonalProgressSection";
 import type { ProgressIntent } from "../../src/storage/personalProgressRepo";
@@ -769,6 +770,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>
         <GranularPreview key={`granular-preview:${item.id}`} item={item} isolated={!!bindings} active={focused && section === "summary"} />
+        {!bindings&&focused&&section==="summary"&&<MangaDexLink key={item.id} item={item}/>}
 
         {!item.overview?.trim() && (bindings || !granularTitleEligible(item)) && <EmptyDetailSummary />}
         {item.overview?.trim() && <Card>

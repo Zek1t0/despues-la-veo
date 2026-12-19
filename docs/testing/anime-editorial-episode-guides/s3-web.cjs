@@ -3,9 +3,12 @@ const {spawn,execFileSync}=require('node:child_process');
 const chrome=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const out=path.resolve(process.env.EDITORIAL_EVIDENCE_DIR||'.expo/anime-editorial-s3-evidence');
 const liveTest=process.env.S4_LIVE_TEST==='1';
+const mangaProbe=process.env.EDITORIAL_MANGA_PROBE==="1";
 const workerTrace=process.env.EDITORIAL_PERF_TEST&&process.env.EDITORIAL_WORKER_TRACE==='1'?require("./c-worker-trace.cjs"):null;
 const productionWeb=process.env.S4_WEB_EXPORT;
-const routerTest=!!productionWeb||liveTest||process.env.S3_ROUTER_TEST==='1';
+const mangaLinkRoute=process.env.EDITORIAL_MANGA_LINK_ROUTE==="1";
+const mixedV13=!!productionWeb&&process.env.EDITORIAL_MANGA_PRODUCTION==="1";
+const routerTest=!!productionWeb||liveTest||mangaLinkRoute||process.env.S3_ROUTER_TEST==='1';
 const port=Number(process.env.S3_METRO_PORT||(routerTest?8237:8236));
 const children=[], logs=[];
 let ws;
@@ -40,11 +43,12 @@ function start(file,args,env){
  }else
  start(process.execPath,[require.resolve('expo/bin/cli'),'start','--web','--localhost','--port',String(port),
   ...(process.env.EDITORIAL_METRO_CLEAR?['--clear']:[])],{
-  ...process.env,EXPO_PUBLIC_MEDIA_REVIEW:routerTest?'0':'1',EXPO_NO_DOTENV:'1',EXPO_OFFLINE:'1',CI:'1'});
+  ...process.env,EXPO_PUBLIC_MEDIA_REVIEW:routerTest?'0':'1',EXPO_PUBLIC_MANGADEX_LINK_TEST:mangaLinkRoute?'1':'0',
+  EXPO_NO_DOTENV:'1',EXPO_OFFLINE:'1',CI:'1'});
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'TEST-S3-chrome-'));
  start(chrome,['--headless=new','--no-first-run','--disable-gpu','--disable-background-networking','--disable-breakpad','--disable-crash-reporter',
   ...(routerTest||process.env.EDITORIAL_PERF_TEST?['--disable-back-forward-cache']:[]),
-  ...(liveTest?[]:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']),
+  ...(liveTest||mangaProbe?[]:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']),
   '--remote-debugging-port=0','--remote-debugging-address=127.0.0.1','--user-data-dir='+profile,'about:blank'],process.env);
  const debug=await wait(()=>fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').match(/^\d+/)[0],'puerto Chrome');
  const page=await wait(async()=> (await (await fetch('http://127.0.0.1:'+debug+'/json/list',{signal:AbortSignal.timeout(2500)})).json()).find(p=>p.type==='page'),'Chrome CDP');
@@ -203,6 +207,51 @@ function start(file,args,env){
    await wait(()=>evaluate(`document.querySelector(${selector})?.value === ${JSON.stringify(value)}`),`${label}: valor editado`);
  };
  await size(390,1000);
+ if(mangaProbe){
+  await cdp("Page.navigate",{url:base+"/status"});
+  await wait(()=>evaluate(`location.origin===${JSON.stringify(base)}`),"origen real de desarrollo");
+  const report=await evaluate(`(async()=>{
+    const results=[];
+    const urls=["", "/aggregate?includeUnavailable=1", "/feed?limit=20&offset=0&includeUnavailable=1&order%5BcreatedAt%5D=asc"];
+    for(const path of urls){
+      try {
+        const response=await fetch("https://api.mangadex.org/manga/32d76d19-8a05-4db0-9fc2-e0b0648fe9d0"+path,{
+          headers:{Accept:"application/json"},credentials:"omit",redirect:"error",signal:AbortSignal.timeout(10000)
+        });
+        const text=await response.text();
+        const html=text.trimStart().startsWith("<")||/html/i.test(response.headers.get("content-type")??"");
+        let json=false; try{json=JSON.parse(text)?.result==="ok";}catch{}
+        results.push({path:path||"detalle",status:response.status,html,json});
+        if(!response.ok||html||!json)break;
+        await new Promise(resolve=>setTimeout(resolve,1000));
+      }catch(error){results.push({path:path||"detalle",error:String(error)});break;}
+    }
+    return {origin:location.origin,userAgent:navigator.userAgent,results};
+  })()`);
+  console.log(JSON.stringify(report));
+  fs.writeFileSync(path.join(out,"mangadex-web-probe.json"),JSON.stringify(report,null,2));
+  return;
+ }
+ if(process.env.EDITORIAL_MANGA_DOWNLOAD==="1"){
+  await cdp("Page.navigate",{url:base+"/dev/granular-review?kind=mangadex-download"});
+  await click("Vincular guía MangaDex");
+  await fill("Identificador de obra MangaDex","12000000-0000-4000-8000-000000000001");
+  await click("Verificar vínculo");
+  await has("Referencia de MangaUpdates verificada");
+  await click("Confirmar vínculo MangaDex");
+  await click("Ver capítulos");
+  await selectSource("Guía MangaDex");
+  await click("Descargar guía");
+  await has("Descarga parcial");
+  await has("Publicación TEST 1");
+  await click("Continuar descarga");
+  await has("Consulta terminada");
+  await stat("Agrupaciones conocidas",44);
+  assert.deepEqual(external,[]);
+  assert.deepEqual(thumbnailRequests,[]);
+  console.log("PASS vínculo, Aggregate, continuación Feed y cero red externa en MediaReview.");
+  return;
+ }
  if(process.env.EDITORIAL_MANGA_S3==="1"){
   await cdp("Page.navigate",{url:base+"/dev/granular-review?kind=mangadex"});
   await has("44 publicaciones identificadas · Cobertura sin acreditar");
@@ -262,22 +311,24 @@ function start(file,args,env){
    await sleep(350);
    await cdp("Page.navigate",{url});
   };
-  const backupFile=path.join(out,liveTest?"live-disposable-backup.json":"sensitive-disposable-backup.json");
-  if(!liveTest||!fs.existsSync(backupFile))execFileSync(process.execPath,[path.join(__dirname,"s3-repositories.cjs"),backupFile]);
+  const backupFile=path.join(out,liveTest?"live-disposable-backup.json":mixedV13||mangaLinkRoute?"disposable-v13.json":"sensitive-disposable-backup.json");
+  if(mixedV13||mangaLinkRoute)execFileSync(process.execPath,
+    [path.join(__dirname,"../manga-editorial-chapter-guides/s4-web-backup.cjs"),backupFile,mangaLinkRoute?"link":"mixed"]);
+  else if(!liveTest||!fs.existsSync(backupFile))execFileSync(process.execPath,[path.join(__dirname,"s3-repositories.cjs"),backupFile]);
   let backup=fs.readFileSync(backupFile,"utf8");
   if(liveTest){
    const fixture=JSON.parse(backup.replaceAll('"5678"','"1"'));
    fixture.granular={enabled:[],groups:[],units:[],decisions:[]};
    fixture.activity=[];
    backup=JSON.stringify(fixture);
-  }else{
+  }else if(!mangaLinkRoute&&!mixedV13){
   await cdp("Page.navigate",{url:base+"/settings/sensitive-content"});
   await click("Ocultar contenido marcado como sensible");
   await wait(()=>evaluate("document.querySelector('[role=switch]')?.checked === true && !document.querySelector('[role=switch]').disabled"),"preferencia sensible guardada");
   }
   await navigateFresh(base+"/ajustes");
   await has("Importar biblioteca");
-  const browserBackup=path.join(out,liveTest?"browser-import-live-v12.json":"browser-import-v12.json");
+  const browserBackup=path.join(out,liveTest?"browser-import-live-v12.json":mangaLinkRoute||mixedV13?"browser-import-v13.json":"browser-import-v12.json");
   fs.writeFileSync(browserBackup,backup);
   await cdp("Page.setInterceptFileChooserDialog",{enabled:true});
   const button=await wait(()=>evaluate(`(()=>{
@@ -294,8 +345,8 @@ function start(file,args,env){
   try{
    const message=await wait(async()=>{
     const output=await body();
-    return output.includes("Insertados: 1")?"ok":output.match(/Error importando:[^\n]*/)?.[0];
-   },"resultado de importación v12");
+    return output.includes(`Insertados: ${mixedV13?3:1}`)?"ok":output.match(/Error importando:[^\n]*/)?.[0];
+   },"resultado de importación");
    assert.equal(message,"ok");
   }
   finally{
@@ -303,6 +354,44 @@ function start(file,args,env){
    if(productionWeb)fs.writeFileSync(path.join(out,"production-diagnostics.json"),JSON.stringify(productionDiagnostics,null,2));
   }
   assert.ok(importConfirmation,"se aceptó el diálogo de importación");
+  if(mangaLinkRoute){
+   await navigateFresh(base+"/title/TEST-S4-LINK");
+   await has("Tu lista");
+   await click("Vincular guía MangaDex");
+   await fill("Identificador de obra MangaDex","12000000-0000-4000-8000-000000000001");
+   await click("Verificar vínculo");
+   await has("Referencia de MangaUpdates verificada");
+   await click("Confirmar vínculo MangaDex");
+   await has("Cobertura sin acreditar");
+   assert.ok(!(await body()).includes("Vincular guía MangaDex"));
+   assert.match(await evaluate("location.pathname"), /\/title\/TEST-S4-LINK$/);
+   await click("Ver capítulos");
+   await has("Guía MangaDex");
+   assert.match(await evaluate("decodeURIComponent(location.search)"), /source=mangadex:12000000/);
+   assert.deepEqual(external,[]);
+   console.log("PASS ficha real: confirmación, resumen actualizado en la misma ruta y fuente MangaDex abierta sin MediaReview.");
+   return;
+  }
+  if(mixedV13){
+   await navigateFresh(base+"/title/TEST-S4-CHAPTER/units?source=mangadex:12000000-0000-4000-8000-000000000001");
+   await has("Consulta en línea deshabilitada");
+   await has("Cap. 2,5");
+   await has("Identidad por verificar");
+   await stat("Leídos",1);
+   assert.doesNotMatch(await body(),/Descargar guía|Actualizar guía|Continuar descarga|Vincular guía MangaDex/);
+   await capture("mangadex-produccion-v13");
+   await navigateFresh(base+"/title/kitsu/units?source=kitsu:1");
+   await has("Consulta en línea deshabilitada");
+   await has("Ep. 2");
+   await stat("Vistos",1);
+   await capture("kitsu-produccion-v13");
+   await navigateFresh(base+"/dev/media-review");
+   await has("Revisión de desarrollo no habilitada.");
+   assert.deepEqual(external,[]);
+   assert.deepEqual(thumbnailRequests,[]);
+   console.log("PASS producción Web: importación v13 mixta, rutas directas offline, marcas, gates y cero red externa.");
+   return;
+  }
   if(liveTest){
    const route=base+"/title/TEST-S3/units?source=kitsu:1";
    await cdp("Page.navigate",{url:route});

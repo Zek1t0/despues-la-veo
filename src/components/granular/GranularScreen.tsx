@@ -26,6 +26,9 @@ import { OrganizationButton as Button, OrganizationCard as Card, OrganizationErr
 import { granularHeading, granularTitleEligible, kitsuGuideReferences, mangaDexGuideReferences, unitLabel } from "./GranularPreview";
 import { parseEditorialChapter } from "../../core/editorialChapter";
 import { readMangaDexSummary } from "../../storage/mangaDexLocalProjection";
+import { mangaDexAvailability } from "../../providers/mangadex/availability";
+import { mangaDexOperationMessage } from "../../providers/mangadex/presentation";
+import { downloadMangaDexInventory } from "../../storage/mangaDexDownload";
 import { posterUrl } from "../../providers/tmdb/tmdbImages";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { admittedImageUrl, providerImagePolicy, KITSU_DEVELOPMENT_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
@@ -65,7 +68,7 @@ const decisionEligible=(row:GranularRow)=>!row.retired&&(row.chapterIdentity===u
 // The bounded inventory owns its scroll metrics instead of inheriting the outer list's.
 const InventoryListContext=(VirtualizedList as unknown as {contextType:Context<unknown>}).contextType;
 
-export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialSource,initialSeason,initialGroup,fixtureArtwork,onBack,active=true}:{onBack?:()=>void;fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;initialGroup?:string|null;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]}) {
+export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,fixtureMangaDex,initialSource,initialSeason,initialGroup,fixtureArtwork,onBack,active=true}:{onBack?:()=>void;fixtureArtwork?:ImageSourcePropType;active?:boolean;initialSource?:string;initialSeason?:number;initialGroup?:string|null;item:SavedTitleWithProviderReferences; database?:ProgressDatabase; fixtureGuide?:Parameters<typeof downloadGranularGuide>[2]; fixtureKitsu?:Parameters<typeof downloadKitsuInventory>[4]; fixtureMangaDex?:NonNullable<Parameters<typeof downloadMangaDexInventory>[4]>["fixtureClient"]}) {
   const {theme}=useAppTheme();
   const {width,height,fontScale}=useWindowDimensions();
   const { top, bottom, left, right } = useSafeAreaInsets();
@@ -125,6 +128,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const displayedPage=useRef<number|null>(null);
   const [inventory,setInventory]=useState<KitsuInventory|null>(null);
   const [chapterSummary,setChapterSummary]=useState<ChapterSummary|null>(null);
+  const [chapterDownloadResult,setChapterDownloadResult]=useState<string|null>(null);
   const [metadata,setMetadata]=useState<Awaited<ReturnType<typeof readKitsuWindow>>>(new Map());
   const [resetCount,setResetCount]=useState(0);
   const [historyCount,setHistoryCount]=useState(0);
@@ -179,6 +183,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
   const history=source==="history";
   const manual=!scope&&!kitsuScope&&!mangaScope&&!history;
   const remoteAllowed=!!fixtureKitsu?.load||kitsuAvailability(Platform.OS).enabled;
+  const mangaDexAllowed=(__DEV__&&!!database&&!!fixtureMangaDex)||mangaDexAvailability(Platform.OS).developmentEnabled;
   const localScope=useCallback((value:Screen|null):LocalUnitScope=>mangaScope??(kitsuScope?{...kitsuScope,source:"kitsu"}:
     scope?{...scope,source:"tmdb",group:value?.guide?.group??null}:
     history?{ownerId:item.id,source:"history"}:{ownerId:item.id,source:"manual",group}),[item.id,scope,kitsuScope,mangaScope,history,group]);
@@ -329,7 +334,7 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
     if(lock.current || choice || interval || (value===source && number===season && group===undefined))return;
     clearProjection();
     controller.current?.abort();
-    setReadMessage("Restaurando posición…");requestedPage.current="restore";setPageDraft("");setQuery("");setDownloadOutcome(null);setInterval(null);
+    setReadMessage("Restaurando posición…");requestedPage.current="restore";setPageDraft("");setQuery("");setDownloadOutcome(null);setChapterDownloadResult(null);setInterval(null);
     setSourceReady(true);setSource(value);setSeason(number);if((value==="manual"||value==="history"||value.startsWith("mangadex:")) && filter==="announced")setFilter("active");setGroup(undefined);setSelected({});setChoice(null);setEditor(null);setRange(null);setRows([]);
   }
   function downloadAnime(intent:"refresh"|"continue"){
@@ -355,6 +360,26 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
         }
       }finally{
         controller.current=null;kitsuDownload.current=false;setDownloadMessage(null);setDownloadProgress(null);
+        await latestReload.current();
+      }
+    });
+  }
+  function downloadChapters(intent:"refresh"|"continue"){
+    if(!mangaScope||!mangaDexAllowed||choice||interval)return;
+    run(async()=>{
+      const operation=new AbortController();
+      controller.current=operation;
+      kitsuDownload.current=true;
+      setChapterDownloadResult(null);
+      setDownloadMessage(intent==="continue"?"Continuando descarga…":"Consultando agrupaciones…");
+      try{
+        const outcome=await downloadMangaDexInventory(mangaScope,Platform.OS,intent,operation.signal,{db:database,fixtureClient:fixtureMangaDex,
+          onProgress:groups=>setDownloadMessage(`${groups} agrupaciones confirmadas · Consultando publicaciones…`)});
+        setChapterDownloadResult(outcome.canContinue?"Descarga parcial":"Consulta terminada");
+      }catch(cause){
+        setChapterDownloadResult(operation.signal.aborted?"Consulta cancelada":mangaDexOperationMessage(cause));
+      }finally{
+        controller.current=null;kitsuDownload.current=false;setDownloadMessage(null);
         await latestReload.current();
       }
     });
@@ -717,9 +742,15 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,initialS
             {!!screen?.guide?.members.some(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado") &&
               <Label muted>Próximos: {screen.guide.members.filter(member=>unitAvailability(member.airDate,member.retired,today)==="Anunciado").slice(0,3).map(member=>`E${member.number} · ${civilDateLabel(member.airDate!)}`).join(", ")}</Label>}
           </>:undefined}
-          operation={mangaScope?{title:"Consulta en línea deshabilitada",icon:"lock-closed-outline",
+          operation={mangaScope?{title:mangaDexAllowed?(downloadMessage??chapterDownloadResult??"Guía MangaDex"):"Consulta en línea deshabilitada",
+            icon:mangaDexAllowed?"cloud-download-outline":"lock-closed-outline",active:!!downloadMessage,
             description:chapters?.observed!=null?`${chapters.observed} agrupaciones en la última observación`:
-              chapters?.known?"Inventario disponible en este dispositivo.":"Todavía no hay capítulos guardados."}:kitsuScope||scope?{
+              chapters?.known?"Inventario disponible en este dispositivo.":"Todavía no hay capítulos guardados.",
+            actions:mangaDexAllowed?(downloadMessage?<Button label="Cancelar descarga" onPress={()=>controller.current?.abort()}/>:
+              <View style={wrap}>
+                {chapters?.feedOffset!=null&&<Button label="Continuar descarga" disabled={busy||loading} onPress={()=>downloadChapters("continue")}/>}
+                <Button label={chapters?.observed!=null?"Actualizar guía":"Descargar guía"} disabled={busy||loading} onPress={()=>downloadChapters("refresh")}/>
+              </View>):undefined}:kitsuScope||scope?{
             title:operationTitle,icon:operationIcon,active:!!downloadMessage,
             description:downloadMessage&&downloadProgress?
               downloadProgress.total!==null&&downloadProgress.records<=downloadProgress.total?

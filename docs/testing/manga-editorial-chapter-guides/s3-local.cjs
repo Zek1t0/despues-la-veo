@@ -49,7 +49,7 @@ test("Resumen y ámbito local, búsqueda decimal, disponibilidad, fecha y ancla 
   const db = await database(t);
   await prepareMangaDexGranularFixture(db, "mu");
   assert.deepEqual(await readGranularSource("mu",db), { source: `mangadex:${scope.mangaId}`, season: 0 });
-  assert.deepEqual({ ...await readMangaDexSummary(scope,db) }, { known:44, marked:0, actionableMarked:0, publications:44, observed:44 });
+  assert.deepEqual({ ...await readMangaDexSummary(scope,db) }, { known:44, marked:0, actionableMarked:0, publications:44, observed:44, feedOffset:null });
   assert.equal((await readLocalUnitPage({ownerId:"mu",source:"manual"},{},40,1,db)).total,0);
   assert.equal((await page(db,{query:"Volumen 1"})).total,44);
   const first = await page(db);

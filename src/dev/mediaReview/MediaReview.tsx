@@ -3,7 +3,7 @@ import { MangaUpdatesDetail } from "../../../app/mangaupdates/series/[id]";
 import { ArtReview } from "./ArtReview";
 import { ProgressImportReview, type ProgressReviewReport } from "../../components/progress/ProgressImportReview";
 import { exportProgressReport } from "../../components/progress/exportProgressReport";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import LibraryScreen, { type LibraryScreenServices } from "../../../app/(tabs)/biblioteca";
 import TitleDetailScreen, { type TitleDetailServices } from "../../../app/title/[id]";
@@ -18,6 +18,7 @@ import { SEARCH_CATEGORIES, searchResultDestination } from "../../components/sea
 import { createKitsuSearchCapability } from "../../providers/kitsu/product";
 import { KitsuAnimeDetail } from "../../providers/kitsu/AnimeDetail";
 import { createReviewKitsuClient } from "./kitsuFixture";
+import { probeMangaDexAndroid } from "../../providers/mangadex/client";
 
 const tmdbFixture = { data: { id: 42, title: "TEST Película sin arte", genres: [{ id: 1, name: "Drama" }] }, savedId: null };
 const mangaFixture = { record: { seriesId: "42", title: "TEST Manga guardado sin arte", type: "Manga" as const,
@@ -25,7 +26,7 @@ const mangaFixture = { record: { seriesId: "42", title: "TEST Manga guardado sin
 
 function useReviewFocusEffect(effect: () => void | (() => void)) { useEffect(effect, [effect]); }
 
-export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranular }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void; onOpenGranular?: (size: number) => void }) {
+export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranular, onOpenMangaDex }: { session: ReviewSession; onReset(): Promise<void>; onOpenS1?: () => void; onOpenS2?: () => void; onOpenGranular?: (size: number) => void; onOpenMangaDex?:()=>void }) {
   const { theme, setScheme } = useAppTheme();
   const [page, setPage] = useState<"discover" | "remote" | "library" | "local" | "manual" | "anime-search" | "anime-detail" | "art" | "tmdb-detail" | "manga-detail">("discover");
   const [animeId, setAnimeId] = useState("1");
@@ -37,6 +38,9 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranul
   const [localId, setLocalId] = useState("");
   const [revision, setRevision] = useState(0);
   const [message, setMessage] = useState("Corpus original TEST; no es un proveedor productivo.");
+  const [probeReport, setProbeReport] = useState<string | null>(null);
+  const probe = useRef<AbortController | null>(null);
+  useEffect(() => () => probe.current?.abort(), []);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
   const [json, setJson] = useState<string | null>(null);
@@ -112,6 +116,18 @@ export function MediaReview({ session, onReset, onOpenS1, onOpenS2, onOpenGranul
       <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 18 }}>TEST · revisión de medios · DBs aisladas</Text>
       {onOpenS1 && button("Abrir galería S1 TEST", onOpenS1)}
       {onOpenGranular && button("Abrir seguimiento granular TEST", () => onOpenGranular(12))}
+      {onOpenMangaDex && button("Abrir descarga MangaDex TEST", onOpenMangaDex)}
+      {Platform.OS === "android" && process.env.EXPO_PUBLIC_MANGADEX_ANDROID_PROBE === "1" &&
+        button("Comprobar transporte Android · hasta 3 consultas", () => {
+          if (probe.current) return;
+          const controller = new AbortController();
+          probe.current = controller;
+          setProbeReport("Consultando MangaDex…");
+          void probeMangaDexAndroid(Platform.OS, controller.signal).then(report => {
+            if (!controller.signal.aborted) setProbeReport(JSON.stringify(report, null, 2));
+          }).catch(error => { if (!controller.signal.aborted) setProbeReport(String(error)); });
+        }, probeReport !== null)}
+      {probeReport && <Text selectable>{probeReport}</Text>}
       {onOpenGranular && button("Abrir seguimiento granular TEST · 500 unidades", () => onOpenGranular(500))}
       {onOpenGranular && button("Abrir seguimiento granular TEST · 5.000 unidades", () => onOpenGranular(5000))}
       {onOpenS2 && button("Abrir Biblioteca S2 TEST", onOpenS2)}
