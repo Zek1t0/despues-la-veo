@@ -1,4 +1,4 @@
-import { durableSeasons, navigableSeasons } from "./granularDurableGuide";
+import { durableSeasons, guideScopeEvidence } from "./granularDurableGuide";
 import { granularOrder, newGranularUuid } from "../core/granularTracking";
 import { createTmdbGuideAdapter, type GuideFetch, type GuideEpisode, type SeasonGuide, type SeasonIndexEntry } from "../providers/tmdb/tmdbGuide";
 import { TmdbError } from "../providers/tmdb/tmdbErrors";
@@ -48,17 +48,19 @@ export function readGranularGuide(scope: GuideScope, db?: ProgressDatabase, now 
       const durable = await durableSeasons(connection,scope.ownerId,scope.seriesId);
       if (!row && !index && !durable.length) return;
       const valid = await assertGuideOwner(connection, scope).then(() => true, () => false);
-      const indexCurrent = !!index && guideEvidenceCurrent(index.checked_at, now);
+
       const indexEntries: SeasonIndexEntry[] = index ? JSON.parse(index.payload) : [];
-      const navigation = navigableSeasons(indexEntries,durable);
       const payload: Payload | null = row ? JSON.parse(row.payload) : null;
-      const indexed = indexEntries.find(item => item.number === scope.season);
-      const matching = !!indexed && indexed.id === payload?.guide.id && indexed.count === payload.members.length;
+      const { navigation, status } = guideScopeEvidence({
+        validOwner: valid, season: scope.season, status: row?.status ?? "partial",
+        checkedAt: row?.checked_at ?? null, indexCheckedAt: index?.checked_at ?? null,
+        guideId: payload?.guide.id ?? null, memberCount: payload?.members.length ?? 0,
+        index: indexEntries, durable, now,
+      });
       result = { seasonConflicts: [...navigation.conflicts], index: navigation.index, indexCheckedAt: index?.checked_at ?? null, snapshot: payload, revision: row?.revision ?? null,
         checkedAt: row?.checked_at ?? null, issues: [...(row ? JSON.parse(row.issues) as string[] : []),
           ...[...navigation.conflicts].map(number=>`Referencias de temporada incompatibles · T${number}`)],
-        status: !valid || (!!row && !indexCurrent) || (row && (!guideEvidenceCurrent(row.checked_at, now) || (row.status === "accredited" && (!matching || navigation.conflicts.has(scope.season)))))
-          ? "stale" as const : row?.status ?? "partial" };
+        status };
     });
     return result;
   });

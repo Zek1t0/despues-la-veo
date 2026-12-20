@@ -1,3 +1,4 @@
+import { guideEvidenceCurrent } from "../core/granularCoverage";
 import type { ProgressReadDb } from "./personalProgressRepo";
 import type { SeasonIndexEntry } from "../providers/tmdb/tmdbGuide";
 
@@ -32,4 +33,31 @@ export function navigableSeasons(editorial: readonly SeasonIndexEntry[], durable
   }
   index.push(...durable.filter(entry=>!conflicts.has(entry.number) && !editorial.some(other=>other.number===entry.number)));
   return {index:index.sort((a,b)=>a.number-b.number),conflicts};
+}
+
+type GuideEvidenceInput = {
+  validOwner: boolean;
+  season: number;
+  status: "accredited" | "partial" | "stale";
+  checkedAt: number | null;
+  indexCheckedAt: number | null;
+  guideId: string | null;
+  memberCount: number;
+  index: readonly SeasonIndexEntry[];
+  durable: readonly SeasonIndexEntry[];
+  now: number;
+};
+
+/** Shared structural and temporal rules for a persisted TMDB season. */
+export function guideScopeEvidence(input: GuideEvidenceInput) {
+  const navigation = navigableSeasons(input.index, input.durable);
+  const indexed = input.index.find(entry => entry.number === input.season);
+  const matching = !!indexed && indexed.id === input.guideId && indexed.count === input.memberCount;
+  const conflict = navigation.conflicts.has(input.season);
+  const snapshotCurrent = input.checkedAt !== null && guideEvidenceCurrent(input.checkedAt, input.now);
+  const indexCurrent = input.indexCheckedAt !== null && guideEvidenceCurrent(input.indexCheckedAt, input.now);
+  const status = !input.validOwner || input.checkedAt !== null && (!snapshotCurrent || !indexCurrent ||
+    input.status === "accredited" && (!matching || conflict)) ? "stale" : input.status;
+  return { navigation, status, snapshotCurrent, indexCurrent,
+    coherent: !!indexed && indexed.id === input.guideId && !conflict && (input.status !== "accredited" || matching) };
 }
