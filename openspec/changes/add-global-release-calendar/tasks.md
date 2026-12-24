@@ -9,11 +9,11 @@
 
 ## 2. S2. Integración visual y navegación
 
-- [ ] 2.1 Implementar observación local compartida con invalidación post-commit, foco, AppState, reloj editorial y descarte de resultados obsoletos. Verificar cambio de rango, medianoche, vencimiento, cambio de zona, alta/baja/actualización confirmada y reintento sin tráfico remoto.
-- [ ] 2.2 Incorporar pantalla independiente `/calendario` con cuadrícula mensual, navegación por meses, selección de día y agenda coherente con las mismas filas proyectadas. Verificar navegación de meses y selección, incluidos límites de año y días visibles de meses adyacentes.
-- [ ] 2.3 Añadir filtros combinables, estados iniciales, idioma y etiquetas explícitas de tipo, fuente, vigencia y cobertura; implementar vacío, error y reintento local. Verificar composición MangaDex y distintos filtros, temas, tamaños estrechos y accesibilidad.
-- [ ] 2.4 Incorporar resumen de hasta tres próximos eventos en Actividad mediante la proyección compartida; mantener acceso a Calendario aun sin eventos y aislar errores del historial. Verificar límite, orden, agrupación, etiquetas de evidencia, revisión manual, filtros y paginación de Actividad.
-- [ ] 2.5 Integrar apertura de ficha local, retorno contextual con mes/día/filtros conservados, retorno a Actividad y entrada directa. Verificar V4, tres pestañas y aliases previos; revisar manualmente las nuevas superficies en Web y ejecutar `npx tsc --noEmit`.
+- [x] 2.1 Implementar observación local compartida con invalidación post-commit, foco, AppState, reloj editorial y descarte de resultados obsoletos. Verificar cambio de rango, medianoche, vencimiento, cambio de zona, alta/baja/actualización confirmada y reintento sin tráfico remoto.
+- [x] 2.2 Incorporar pantalla independiente `/calendario` con cuadrícula mensual, navegación por meses, selección de día y agenda coherente con las mismas filas proyectadas. Verificar navegación de meses y selección, incluidos límites de año y días visibles de meses adyacentes.
+- [x] 2.3 Añadir filtros combinables, estados iniciales, idioma y etiquetas explícitas de tipo, fuente, vigencia y cobertura; implementar vacío, error y reintento local. Verificar composición MangaDex y distintos filtros, temas, tamaños estrechos y accesibilidad.
+- [x] 2.4 Incorporar resumen de hasta tres próximos eventos en Actividad mediante la proyección compartida; mantener acceso a Calendario aun sin eventos y aislar errores del historial. Verificar límite, orden, agrupación, etiquetas de evidencia, revisión manual, filtros y paginación de Actividad.
+- [x] 2.5 Integrar apertura de ficha local, retorno contextual con mes/día/filtros conservados, retorno a Actividad y entrada directa. Verificar V4, tres pestañas y aliases previos; revisar manualmente las nuevas superficies en Web y ejecutar `npx tsc --noEmit`.
 
 ## 3. S3. Aceptación, rendimiento y regresiones relevantes
 

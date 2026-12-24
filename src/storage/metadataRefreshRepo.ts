@@ -82,7 +82,7 @@ export function createMetadataRefreshRepository(db: RefreshDatabase) {
                     await db.runAsync("UPDATE media_refresh_state SET error_code=?,backoff_until=NULL WHERE saved_title_id=? AND provider=? AND resource_namespace=? AND external_id=? AND generation=?;", payload.diagnostics.length ? "partial" : null, capture.id, capture.reference.provider, capture.reference.resourceNamespace, capture.reference.externalId, capture.generation);
                 checkRefreshSignal(signal);
             });
-            if (result.changed)
+            if (!result.discarded)
                 publishLibraryInvalidation([capture.id]);
             return result;
         }),

@@ -198,7 +198,7 @@ function download(scope: GuideScope, signal: AbortSignal, options: Options, inde
       if (changed) await touch(connection, scope.ownerId);
       if (await assertGuideOwner(connection, scope) !== captured) throw Error("El título cambió durante la consulta.");
       ensureActive();
-      return { value: undefined, changed };
+      return { value: undefined, changed: changed || current?.checked_at !== lastChecked || index !== cached };
     });
   }).finally(() => {
     if (active.get(scope.ownerId)?.promise === promise) active.delete(scope.ownerId);

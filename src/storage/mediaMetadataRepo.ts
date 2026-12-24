@@ -141,7 +141,7 @@ export async function updateMediaMetadata(id: string, metadata: EnrichedMediaMet
   return runSerializedStorageMutation(async () => {
     let result: Awaited<ReturnType<typeof updateMediaMetadataWithDb>> = { changed: false, discarded: false };
     await db.withTransactionAsync(async () => { result = await updateMediaMetadataWithDb(db, id, metadata, now, generation); });
-    if (result.changed) publishLibraryInvalidation([id]);
+    if (!result.discarded) publishLibraryInvalidation([id]);
     return result;
   });
 }

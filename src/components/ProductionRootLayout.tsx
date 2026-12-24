@@ -38,6 +38,7 @@ function ThemedRootLayout() {
           }}
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+          <Stack.Screen name="calendario" options={{ title:"Calendario", headerLeft:({canGoBack})=><SecondaryBackButton onPress={()=>canGoBack?router.back():router.replace("/(tabs)/actividad")} /> }} />
           <Stack.Screen name="settings/appearance" options={{ title: "Apariencia" }} />
           <Stack.Screen name="settings/tmdb" options={{ title: "Configurar TMDB" }} />
           <Stack.Screen name="settings/about" options={{ title: "Acerca de / Créditos" }} />
