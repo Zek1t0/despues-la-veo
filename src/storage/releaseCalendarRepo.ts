@@ -207,25 +207,34 @@ async function readKitsuReleases(db: SavedTitleStorageReadDatabase, query: Relea
   if (!filters.statuses.length || filters.sources && !filters.sources.includes("kitsu") ||
       filters.kinds && !filters.kinds.includes("episode-air")) return [];
   const rows = await db.getAllAsync<KitsuRow>(`
-    SELECT s.owner_id,t.title,t.status,w.external_id anime_id,s.status snapshot_status,s.checked_at,e.value episode,
-      r.external_id episode_id, EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.observedIds') o WHERE o.value=r.external_id) observed
-    FROM granular_guide_snapshots s JOIN saved_titles t ON t.id=s.owner_id
-    JOIN media_provider_references w ON w.saved_title_id=t.id AND w.provider='kitsu'
-      AND w.resource_namespace='anime' AND s.series_id='kitsu:anime:'||w.external_id
-    JOIN json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.episodes') e
-    JOIN granular_unit_references r ON r.owner_id=t.id AND r.provider='kitsu' AND r.parent_namespace='anime'
-      AND r.parent_id=w.external_id AND r.namespace='episode' AND r.external_id=json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.reference.externalId')
-    JOIN granular_units u ON u.owner_id=t.id AND u.id=r.entity_id AND u.retired=0
-    WHERE t.status IN (SELECT value FROM json_each(?)) AND t.medium='audiovisual' AND t.content_family='anime'
-      AND s.language='' AND s.season=0 AND s.status IN ('partial','stale')
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.episodes')='array'
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.observedIds')='array'
-      AND json_extract(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.kind')='kitsu-episodes'
-      AND json_extract(CASE WHEN json_valid(u.coordinate) THEN u.coordinate ELSE '{}' END,'$.kind')='episode'
-      AND json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.reference.provider')='kitsu' AND json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.reference.parentNamespace')='anime'
-      AND json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.reference.parentId')=w.external_id AND json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.reference.namespace')='episode'
-      AND COALESCE(json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.airDate.date'),json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.lastKnownAirDate.date')) >= ?
-      AND COALESCE(json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.airDate.date'),json_extract(CASE WHEN e.type='object' THEN e.value ELSE '{}' END,'$.lastKnownAirDate.date')) < ?;`,
+    WITH scoped AS MATERIALIZED (
+      SELECT s.owner_id,t.title,t.status,w.external_id anime_id,s.status snapshot_status,s.checked_at,
+        CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END payload
+      FROM granular_guide_snapshots s JOIN saved_titles t ON t.id=s.owner_id
+      JOIN media_provider_references w ON w.saved_title_id=t.id AND w.provider='kitsu'
+        AND w.resource_namespace='anime' AND s.series_id='kitsu:anime:'||w.external_id
+      WHERE t.status IN (SELECT value FROM json_each(?)) AND t.medium='audiovisual' AND t.content_family='anime'
+        AND s.language='' AND s.season=0 AND s.status IN ('partial','stale')
+    ), candidates AS MATERIALIZED (
+      SELECT s.owner_id,s.title,s.status,s.anime_id,s.snapshot_status,s.checked_at,e.value episode,e.value ->> '$.reference.externalId' episode_id
+      FROM scoped s CROSS JOIN json_each(s.payload,'$.episodes') e
+      WHERE json_type(s.payload,'$.episodes')='array' AND json_type(s.payload,'$.observedIds')='array'
+        AND json_extract(s.payload,'$.kind')='kitsu-episodes'
+        AND CASE WHEN e.type='object' THEN
+          e.value ->> '$.reference.provider'='kitsu' AND e.value ->> '$.reference.parentNamespace'='anime'
+          AND e.value ->> '$.reference.parentId'=s.anime_id AND e.value ->> '$.reference.namespace'='episode'
+          AND COALESCE(e.value ->> '$.airDate.date',e.value ->> '$.lastKnownAirDate.date') >= ?
+          AND COALESCE(e.value ->> '$.airDate.date',e.value ->> '$.lastKnownAirDate.date') < ?
+        END
+    )
+    SELECT c.owner_id,c.title,c.status,c.anime_id,c.snapshot_status,c.checked_at,c.episode,c.episode_id,
+      EXISTS(SELECT 1 FROM json_each(s.payload,'$.observedIds') o WHERE o.value=c.episode_id) observed
+    FROM candidates c
+    JOIN scoped s USING(owner_id,anime_id)
+    CROSS JOIN granular_unit_references r ON r.owner_id=c.owner_id AND r.provider='kitsu' AND r.parent_namespace='anime'
+      AND r.parent_id=c.anime_id AND r.namespace='episode' AND r.external_id=c.episode_id
+    CROSS JOIN granular_units u ON u.owner_id=c.owner_id AND u.id=r.entity_id AND u.retired=0
+    WHERE json_extract(CASE WHEN json_valid(u.coordinate) THEN u.coordinate ELSE '{}' END,'$.kind')='episode';`,
     JSON.stringify(filters.statuses), interval.from, interval.until);
   const events: ReleaseEvent[] = [];
   for (const row of rows) {
@@ -262,34 +271,46 @@ async function readMangaDexReleases(db: SavedTitleStorageReadDatabase, query: Re
   if (!filters.statuses.length || filters.sources && !filters.sources.includes("mangadex") ||
       filters.kinds && !filters.kinds.includes("translation-publication")) return [];
   const rows = await db.getAllAsync<MangaDexRow>(`
-    SELECT s.owner_id,t.title,t.status,w.external_id manga_id,u.id chapter_id,r.external_id publication_id,
-      p.value publication,u.coordinate,s.checked_at,
-      EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.unavailable') j WHERE j.value=u.id) unavailable
-    FROM granular_guide_snapshots s JOIN saved_titles t ON t.id=s.owner_id
-    JOIN media_provider_references w ON w.saved_title_id=t.id AND w.provider='mangadex' AND w.resource_namespace='manga'
-      AND s.series_id='mangadex:manga:'||w.external_id
-    JOIN json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.publications') p
-    JOIN granular_unit_references r ON r.owner_id=t.id AND r.provider='mangadex' AND r.parent_namespace='manga'
-      AND r.parent_id=w.external_id AND r.namespace='chapter' AND r.external_id=json_extract(CASE WHEN p.type='object' THEN p.value ELSE '{}' END,'$.reference.externalId')
-    JOIN granular_units u ON u.owner_id=t.id AND u.id=r.entity_id AND u.retired=0
-    WHERE t.status IN (SELECT value FROM json_each(?)) AND t.medium='comic' AND s.language='' AND s.season=0
-      AND s.status='partial'
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.publications')='array'
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.memberUnits')='array'
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.seen')='array'
-      AND json_type(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.known')='array'
-      AND json_type(CASE WHEN json_valid(s.issues) THEN s.issues ELSE 'null' END)='array'
-      AND json_extract(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.kind')='mangadex-chapters'
-      AND json_extract(CASE WHEN json_valid(u.coordinate) THEN u.coordinate ELSE '{}' END,'$.kind')='chapter'
-      AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.known') j WHERE j.value=u.id)
-      AND NOT EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.issues) THEN s.issues ELSE '[]' END) j WHERE j.value=u.id)
-      AND json_valid(s.issues)
-      AND (SELECT count(*) FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.memberUnits') j WHERE json_extract(CASE WHEN j.type='array' THEN j.value ELSE '{}' END,'$[0]')=r.external_id)=1
-      AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.memberUnits') j WHERE json_extract(CASE WHEN j.type='array' THEN j.value ELSE '{}' END,'$[0]')=r.external_id
-        AND json_extract(CASE WHEN j.type='array' THEN j.value ELSE '{}' END,'$[1]')=u.id)
-      AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END,'$.feed.seen') j WHERE j.value=r.external_id)
-      AND unixepoch(json_extract(CASE WHEN p.type='object' THEN p.value ELSE '{}' END,'$.publicationDate'),'subsec') >= ?
-      AND unixepoch(json_extract(CASE WHEN p.type='object' THEN p.value ELSE '{}' END,'$.publicationDate'),'subsec') < ?;`,
+    WITH scoped AS MATERIALIZED (
+      SELECT s.owner_id,t.title,t.status,w.external_id manga_id,s.checked_at,
+        CASE WHEN json_valid(s.payload) THEN s.payload ELSE '{}' END payload,
+        CASE WHEN json_valid(s.issues) THEN s.issues ELSE 'null' END issues
+      FROM granular_guide_snapshots s JOIN saved_titles t ON t.id=s.owner_id
+      JOIN media_provider_references w ON w.saved_title_id=t.id AND w.provider='mangadex' AND w.resource_namespace='manga'
+        AND s.series_id='mangadex:manga:'||w.external_id
+      WHERE t.status IN (SELECT value FROM json_each(?)) AND t.medium='comic' AND s.language='' AND s.season=0
+        AND s.status='partial'
+    ), candidates AS MATERIALIZED (
+      SELECT s.owner_id,s.title,s.status,s.manga_id,s.checked_at,p.value publication,p.value ->> '$.reference.externalId' publication_id
+      FROM scoped s CROSS JOIN json_each(s.payload,'$.feed.publications') p
+      WHERE json_extract(s.payload,'$.kind')='mangadex-chapters'
+        AND json_type(s.payload,'$.feed.publications')='array'
+        AND json_type(s.payload,'$.feed.memberUnits')='array'
+        AND json_type(s.payload,'$.feed.seen')='array'
+        AND json_type(s.payload,'$.known')='array' AND json_type(s.issues)='array'
+        AND CASE WHEN p.type='object' THEN
+          unixepoch(p.value ->> '$.publicationDate','subsec') >= ?
+          AND unixepoch(p.value ->> '$.publicationDate','subsec') < ?
+        END
+    ), membership AS MATERIALIZED (
+      SELECT s.owner_id,s.manga_id,CASE WHEN j.type='array' THEN j.value ->> 0 END publication_id,
+        min(CASE WHEN j.type='array' THEN j.value ->> 1 END) unit_id
+      FROM scoped s CROSS JOIN json_each(s.payload,'$.feed.memberUnits') j
+      WHERE j.type='array'
+      GROUP BY s.owner_id,s.manga_id,publication_id HAVING count(*)=1
+    )
+    SELECT c.owner_id,c.title,c.status,c.manga_id,u.id chapter_id,c.publication_id,c.publication,u.coordinate,c.checked_at,
+      EXISTS(SELECT 1 FROM json_each(s.payload,'$.unavailable') j WHERE j.value=u.id) unavailable
+    FROM candidates c
+    JOIN scoped s USING(owner_id,manga_id)
+    JOIN membership m USING(owner_id,manga_id,publication_id)
+    CROSS JOIN granular_unit_references r ON r.owner_id=c.owner_id AND r.provider='mangadex' AND r.parent_namespace='manga'
+      AND r.parent_id=c.manga_id AND r.namespace='chapter' AND r.external_id=c.publication_id AND r.entity_id=m.unit_id
+    CROSS JOIN granular_units u ON u.owner_id=c.owner_id AND u.id=r.entity_id AND u.retired=0
+    WHERE json_extract(CASE WHEN json_valid(u.coordinate) THEN u.coordinate ELSE '{}' END,'$.kind')='chapter'
+      AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.known') j WHERE j.value=u.id)
+      AND NOT EXISTS(SELECT 1 FROM json_each(s.issues) j WHERE j.value=u.id)
+      AND EXISTS(SELECT 1 FROM json_each(s.payload,'$.feed.seen') j WHERE j.value=c.publication_id);`,
     JSON.stringify(filters.statuses), interval.fromInstant/1000, interval.untilInstant/1000);
   const events: ReleaseEvent[] = [];
   const seen = new Map<string, ReleaseEvent | null>();

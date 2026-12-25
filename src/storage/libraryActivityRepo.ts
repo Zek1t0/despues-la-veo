@@ -22,16 +22,16 @@ export async function recordActivityWithDb(db: MetadataDb, itemId: string, kind:
   markActivityWrite();
 }
 /** Indexed SQL, no history materialized in JS. Both limits apply in the writer's transaction. */
-export async function pruneLibraryActivityWithDb(db: MetadataDb, now=Date.now()) {
+export async function pruneLibraryActivityWithDb(db: Pick<MetadataDb, "runAsync">, now=Date.now()) {
   await db.runAsync("DELETE FROM library_activity_events WHERE occurred_at<?;",now-ACTIVITY_RETENTION_MS);
   await db.runAsync("DELETE FROM library_activity_events WHERE id IN (SELECT id FROM library_activity_events ORDER BY occurred_at DESC,id DESC LIMIT -1 OFFSET 2000);");
 }
 export async function readActivityPageWithDb(db: MetadataDb, filter: ActivityFilter, cursor?: ActivityCursor, limit=40, now=Date.now()) {
-  await pruneLibraryActivityWithDb(db,now);
   const take=Math.max(1,Math.min(100,Math.floor(limit)));
-  const rows=await db.getAllAsync<Record<string,unknown>>(`SELECT e.* FROM library_activity_events e
+  const rows=await db.getAllAsync<Record<string,unknown>>(`WITH recent AS (SELECT * FROM library_activity_events WHERE occurred_at>=? ORDER BY occurred_at DESC,id DESC LIMIT 2000)
+    SELECT e.* FROM recent e
     INNER JOIN saved_titles s ON s.id=e.saved_title_id
-    WHERE e.occurred_at>=? ${filter==="all"?"":"AND e.origin=?"}
+    WHERE 1=1 ${filter==="all"?"":"AND e.origin=?"}
     ${cursor?"AND (e.occurred_at<? OR (e.occurred_at=? AND e.id<?))":""}
     ORDER BY e.occurred_at DESC,e.id DESC LIMIT ?;`,now-ACTIVITY_RETENTION_MS,...(filter==="all"?[]:[filter]),
     ...(cursor?[cursor.occurredAt,cursor.occurredAt,cursor.eventId]:[]),take+1);

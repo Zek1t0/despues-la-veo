@@ -36,14 +36,43 @@ async function seed() {
     for(const pub of pubs) await db.runAsync("INSERT OR IGNORE INTO granular_unit_references VALUES('calendar-test-manga',?,'mangadex','manga',?,'chapter',?)",chapter,uuid(10),pub);
     await db.runAsync("INSERT OR REPLACE INTO granular_guide_snapshots VALUES('calendar-test-manga',?,'',0,1,?,'partial',?,'[]')","mangadex:manga:"+uuid(10),now,JSON.stringify({kind:"mangadex-chapters",known:[chapter],unavailable:[],feed:{memberUnits:pubs.map(pub=>[pub,chapter]),seen:pubs,publications:pubs.map((externalId,index)=>({reference:{provider:"mangadex",parentNamespace:"manga",parentId:uuid(10),namespace:"chapter",externalId},publicationDate:new Date(now).toISOString(),translatedLanguage:index?"en":"es"}))}}));
   });
-  await updateMediaMetadata(rows[0].id,{version:1,provenance:{reference:{provider:"tmdb",resourceNamespace:"movie",externalId:"901"},normalizerVersion:1,fetchedAt:now,checkedAt:now,sourceUpdatedAt:null},fields:{startDate:today,canonicalTitle:rows[0].title}},now);
+  await updateMediaMetadata(rows[0].id,{version:1,provenance:{reference:{provider:"tmdb",resourceNamespace:"movie",externalId:"901"},normalizerVersion:1,fetchedAt:now,checkedAt:now,sourceUpdatedAt:null},fields:{startDate:today,canonicalTitle:rows[0].title,posterImages:[{url:"https://image.tmdb.org/t/p/w500/calendar-test.jpg",variant:"w500"}]}},now);
   publishLibraryInvalidation(rows.map(row=>row.id));
 }
+async function prepareAudit() {
+  const db = await initDb();
+  const read = db.getAllAsync.bind(db);
+  const run = db.runAsync.bind(db);
+  const exec = db.execAsync.bind(db);
+  let fail = false;
+  const writes: string[] = [];
+  let artworkReads = 0;
+  const tables = ["saved_titles", "media_provider_references", "media_metadata", "media_metadata_selection",
+    "granular_units", "granular_decisions", "granular_guide_snapshots", "granular_guide_indices",
+    "personal_title_progress", "library_activity_events", "library_update_runs"];
+  const snapshot = async () => JSON.stringify(await Promise.all(tables.map(table=>read(`SELECT * FROM ${table} ORDER BY rowid`))));
+  const audit = {
+    snapshot, writes, artworkReads: () => artworkReads, clearFailure: () => { fail = false; },
+    invalidate: (failure: boolean) => { fail = failure; publishLibraryInvalidation(["calendar-test-film"]); },
+  };
+  db.getAllAsync = (async (sql: string, ...args: unknown[]) => {
+    if (sql.includes("WITH visible AS")) artworkReads++;
+    if (fail && sql.includes("FROM media_metadata m JOIN saved_titles")) throw Error("Lectura TEST");
+    return read(sql, ...args as []);
+  }) as typeof db.getAllAsync;
+  db.runAsync = ((sql: string, ...args: unknown[]) => { writes.push(sql.trim());return run(sql, ...args as []); }) as typeof db.runAsync;
+  db.execAsync = async sql => {
+    if (!/^\s*(BEGIN|COMMIT|ROLLBACK)\b/i.test(sql)) writes.push(sql.trim());
+    return exec(sql);
+  };
+  Object.assign(globalThis, { calendarTestAudit: audit });
+}
+
 export default function CalendarReview() {
   const router=useRouter(),{theme,setScheme}=useAppTheme(),[error,setError]=useState("");
   if(!__DEV__||Platform.OS!=="web"||process.env.EXPO_PUBLIC_CALENDAR_TEST!=="1")return <Text>No disponible</Text>;
   return <View style={{padding:24,gap:16,backgroundColor:theme.global.background,flex:1}}>
-    <Pressable onPress={()=>void seed().then(()=>router.replace("/(tabs)/actividad")).catch(error=>setError(String(error)))}><Text style={{color:theme.global.textPrimary}}>Preparar calendario TEST</Text></Pressable>
+    <Pressable onPress={()=>void seed().then(prepareAudit).then(()=>router.replace("/(tabs)/actividad")).catch(error=>setError(String(error)))}><Text style={{color:theme.global.textPrimary}}>Preparar calendario TEST</Text></Pressable>
     <Pressable onPress={()=>void setScheme("dark").then(()=>router.replace("/(tabs)/actividad"))}><Text style={{color:theme.global.textPrimary}}>Tema oscuro TEST</Text></Pressable>
     <Pressable onPress={()=>void setScheme("light").then(()=>router.replace("/(tabs)/actividad"))}><Text style={{color:theme.global.textPrimary}}>Tema claro TEST</Text></Pressable>
     <Text style={{color:theme.global.textPrimary}}>{error}</Text>

@@ -6,7 +6,7 @@ import { DetailPoster } from "./DetailPoster";
 import { MediaBanner } from "./MediaBanner";
 import { MediaPoster, type MediaPosterProps } from "./MediaPoster";
 
-type Props = Pick<MediaPosterProps, "identity" | "imageProvider" | "metadata" | "posterUrl"> & {
+type Props = Pick<MediaPosterProps, "identity" | "imageProvider" | "metadata" | "posterUrl" | "cacheOnly"> & {
   title: string;
   subtitle: string;
   genres?: readonly string[];
@@ -22,7 +22,7 @@ export function TitleDetailHeader({ title, subtitle, genres, fallbackLabel, post
   const stacked = width - space.lg * 2 - 80 - space.md < 156 * fontScale;
   return <View style={{ gap: space.md }}>
     {backdropUrl
-      ? <DetailPoster identity={`${art.identity}:backdrop`} imageProvider={art.imageProvider} posterUrl={backdropUrl} style={backdropStyle} />
+      ? <DetailPoster identity={`${art.identity}:backdrop`} imageProvider={art.imageProvider} posterUrl={backdropUrl} cacheOnly={art.cacheOnly} style={backdropStyle} />
       : <MediaBanner {...art} style={backdropStyle} />}
     <View style={{ flexDirection: stacked ? "column" : "row", flexWrap: "wrap", alignItems: "flex-start", gap: space.md }}>
       <MediaPoster {...art} posterUrl={posterUrl} style={{ width: 80, height: 120, borderRadius: radius.control }} />

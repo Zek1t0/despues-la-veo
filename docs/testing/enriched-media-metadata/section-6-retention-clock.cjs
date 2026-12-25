@@ -65,7 +65,7 @@ const source=await setup(),target=await setup();try{
  add(target,'target-expired',retentionNow-120*DAY);const targetPersonals=personals(target);await tx(target,()=>mergeLibraryBackupWithDb(target.db,parsed.payload,()=> 'unexpected-remap'));
  assert.deepEqual(new Set(events(target).map(e=>e.id)),new Set(['exact-90','recent-60']));assert.equal(events(target).find(e=>e.id==='recent-60').occurred_at,retentionNow-60*DAY);assert.deepEqual(personals(target),targetPersonals);
  await tx(target,()=>mergeLibraryBackupWithDb(target.db,parsed.payload,()=> 'unexpected-remap'));assert.equal(events(target).length,2,'v8 reimport stays deduplicated');
- const page=await readActivityPageWithDb(source.db,'all');assert.equal(events(source).length,2,'read-time pruning also uses current retention time');assert.equal(page.events.length,2);assert.equal(page.events.find(e=>e.id==='exact-90').occurredAt,retentionNow-90*DAY);assert.deepEqual(personals(source),before);groups++;
+ const page=await readActivityPageWithDb(source.db,'all');assert.equal(events(source).length,4,'reading applies retention without mutating history');assert.equal(page.events.length,2);assert.equal(page.events.find(e=>e.id==='exact-90').occurredAt,retentionNow-90*DAY);assert.deepEqual(personals(source),before);groups++;
 }finally{source.close();target.close();}
 console.log(`PASS S6 retention clock correction: ${groups} groups; real isolated SQLite, fixed current retention clock, 120d/60d/future/exact90d, metadata and both pin writers, raw post-write pruning, 2000/tie ordering, atomic rollback/no false notifications, unchanged personal/pin/metadata clocks, read/export/import v8 compatibility. No HTTP/UI.`);
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>Date.now=realNow);

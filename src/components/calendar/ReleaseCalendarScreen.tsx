@@ -51,7 +51,7 @@ export function ReleaseCalendarScreen() {
   },[projection,filters.languages]);
   function navigate(amount:number) { const next=shiftCalendarMonth(month,amount);setMonth(next);setSelected(next); }
   function selectDay(day:string) { setSelected(day);if(day.slice(0,7)!==month.slice(0,7))setMonth(shiftCalendarMonth(day,0)); }
-  function open(id:string) {router.push({pathname:"/title/[id]",params:{id}});}
+  function open(id:string) {router.push({pathname:"/title/[id]",params:{id,calendar:"1"}});}
   const textColor=theme.global.textPrimary;
   const heading=(label:string)=><Text accessibilityRole="header" style={{...type.heading,color:textColor}}>{label}</Text>;
   const caption=(label:string)=><Text style={{...type.caption,color:theme.global.textSecondary}}>{label}</Text>;

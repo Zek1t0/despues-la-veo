@@ -1,12 +1,13 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import { Stack, useRouter } from "expo-router";
 import { ThemeProvider } from "@react-navigation/native";
 import { StatusBar } from "expo-status-bar";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 import { TmdbCredentialProvider } from "../providers/tmdb/credential/TmdbCredentialProvider";
 import { AppThemeProvider, useAppTheme } from "../theme/AppThemeProvider";
 import { createNavigationTheme } from "../theme/navigationTheme";
 import { SecondaryBackButton } from "./SecondaryBackButton";
+import { maintainLibraryHistory } from "../storage/libraryHistoryMaintenance";
 import { WebThemeSynchronizer } from "../theme/WebThemeSynchronizer";
 
 function ThemeBootstrapFallback() {
@@ -49,6 +50,21 @@ function ThemedRootLayout() {
 }
 
 export default function ProductionRootLayout() {
+  useEffect(() => {
+    let pending = false;
+    const maintain = () => {
+      if (pending) return;
+      pending = true;
+      void maintainLibraryHistory()
+        .catch(error => console.warn("No se pudo mantener el historial local.", error))
+        .finally(() => { pending = false; });
+    };
+    maintain();
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active") maintain();
+    });
+    return () => subscription.remove();
+  }, []);
   return (
     <AppThemeProvider fallback={<ThemeBootstrapFallback />}>
       <ThemedRootLayout />

@@ -30,6 +30,14 @@ export async function pruneMetadataRunsWithDb(db: Pick<RefreshDatabase,"runAsync
     await db.runAsync("DELETE FROM library_update_runs WHERE state!='running' AND id!=? AND COALESCE(finished_at,started_at)<?;",protectedId,now-RUN_RETENTION_MS);
     await db.runAsync("DELETE FROM library_update_runs WHERE id IN (SELECT id FROM library_update_runs WHERE state!='running' AND id!=? ORDER BY COALESCE(finished_at,started_at) DESC,id DESC LIMIT -1 OFFSET ?);",protectedId,protectedId?19:20);
 }
+const visibleRunsSql = `WITH visible AS (
+    SELECT * FROM library_update_runs WHERE state='running'
+    UNION ALL
+    SELECT * FROM (
+        SELECT * FROM library_update_runs WHERE state!='running' AND COALESCE(finished_at,started_at)>=?
+        ORDER BY COALESCE(finished_at,started_at) DESC,id DESC LIMIT 20
+    )
+)`;
 export function createMetadataRunRepository(db: RefreshDatabase, now:()=>number=Date.now) {
     return {
         save: (run: MetadataRunSummary) => runSerializedStorageMutation(async () => {
@@ -40,11 +48,9 @@ export function createMetadataRunRepository(db: RefreshDatabase, now:()=>number=
             });
         }),
         lastCompleted: () => runSerializedStorageMutation(async () => {
-            await pruneMetadataRunsWithDb(db,now());
-            return db.getFirstAsync<{finished_at:number;started_at:number;id:string}>("SELECT id,started_at,finished_at FROM library_update_runs WHERE state='completed' ORDER BY finished_at DESC,id DESC LIMIT 1;");
+            return db.getFirstAsync<{finished_at:number;started_at:number;id:string}>(visibleRunsSql + " SELECT id,started_at,finished_at FROM visible WHERE state='completed' ORDER BY finished_at DESC,id DESC LIMIT 1;", now()-RUN_RETENTION_MS);
         }),
         latest: () => runSerializedStorageMutation(async (): Promise<MetadataRunSummary | null> => {
-            await pruneMetadataRunsWithDb(db,now());
             const row = await db.getFirstAsync<{
                 id: string;
                 started_at: number;
@@ -52,7 +58,7 @@ export function createMetadataRunRepository(db: RefreshDatabase, now:()=>number=
                 state: MetadataRunSummary["state"];
                 counters_json: string;
                 errors_json: string;
-            }>("SELECT * FROM library_update_runs ORDER BY started_at DESC,id DESC LIMIT 1;");
+            }>(visibleRunsSql + " SELECT * FROM visible ORDER BY started_at DESC,id DESC LIMIT 1;", now()-RUN_RETENTION_MS);
             if (!row)
                 return null;
             try {

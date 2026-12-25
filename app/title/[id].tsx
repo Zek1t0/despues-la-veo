@@ -162,7 +162,7 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 const savePersonalProgress = async (intent: ProgressIntent) => (await import("../../src/storage/personalProgressRepo")).setPersonalProgress(intent);
-type DetailParams = { id?: string | string[]; pinContext?: string | string[]; tag?: string | string[] };
+type DetailParams = { calendar?: string | string[]; id?: string | string[]; pinContext?: string | string[]; tag?: string | string[] };
 export type TitleDetailServices = Readonly<{
   setPersonalProgress?: typeof savePersonalProgress;
   metadataRefreshService?: SavedMetadataRefreshService;
@@ -191,7 +191,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const { id, pinContext, tag } = useParams();
+  const { id, pinContext, tag, calendar } = useParams();
 
   const [section, setSection] = useState<DetailSection>("summary");
   const scroll = useRef<ScrollView>(null);
@@ -246,7 +246,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   // Hiding/revealing the same navigation must not create another automatic opening.
   const automaticOpening=useRef<{id:unknown;used:boolean}>({id,used:false});
   if(automaticOpening.current.id!==id)automaticOpening.current={id,used:false};
-  const claimAutomaticOpening=useCallback(()=>{if(automaticOpening.current.id!==id||automaticOpening.current.used)return false;automaticOpening.current.used=true;return true;},[id]);
+  const claimAutomaticOpening=useCallback(()=>{if(calendar==="1"||automaticOpening.current.id!==id||automaticOpening.current.used)return false;automaticOpening.current.used=true;return true;},[id,calendar]);
   const accessKey=JSON.stringify([id,item?.id,item?.createdAt,preference.updatedAt,item?.metadataState?.selection,
     item?.metadataState?activeMetadataDocument(item.metadataState)?.changedAt:null]);
   useEffect(()=>{setRevealed(null);},[accessKey]);
@@ -749,7 +749,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           width: "100%",
         }}
       >
-        <TitleDetailHeader identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl}
+        <TitleDetailHeader cacheOnly={calendar==="1"} identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl}
           title={displayItem?.title ?? item.title} subtitle={`${mediaClassificationLabel(item)} · ${mediaYearLabel(item.medium)}: ${item.year ?? "Sin fecha"}`}
           genres={item.genres} fallbackLabel={displayItem && titleFallbackLabel(displayItem.resolvedTitle)} />
         {!bindings && manualEditable && <Pressable accessibilityRole="button"

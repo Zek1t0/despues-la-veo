@@ -23,7 +23,7 @@ export function ReleaseCalendarSummary() {
     {result.error?<><Text accessibilityRole="alert" style={{color:theme.semantic.dangerText}}>No se pudieron leer los próximos lanzamientos.</Text><CalendarButton label="Reintentar lanzamientos" onPress={result.retry}/></>:!projection?<Text style={{color:theme.global.textSecondary}}>Leyendo lanzamientos locales…</Text>:<>
       <CalendarCoverage projection={projection}/>
       {!projection.rows.length&&<Text style={{color:theme.global.textSecondary}}>Sin próximos lanzamientos conocidos en los próximos 30 días.</Text>}
-      {projection.rows.map(row=><ReleaseRow key={row.key} row={row} covers={visual.value.covers==="both"} showDay art={artwork?.get(row.event.savedTitleId)} coverage={projection.coverage} onOpen={id=>router.push({pathname:"/title/[id]",params:{id}})}/>)}
+      {projection.rows.map(row=><ReleaseRow key={row.key} row={row} covers={visual.value.covers==="both"} showDay art={artwork?.get(row.event.savedTitleId)} coverage={projection.coverage} onOpen={id=>router.push({pathname:"/title/[id]",params:{id,calendar:"1"}})}/>)}
     </>}
   </View>;
 }
