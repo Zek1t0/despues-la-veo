@@ -6,8 +6,9 @@ import { assertMediaClassification } from "../core/mediaClassification";
 import { createTmdbProviderReference } from "../core/tmdbSavedTitle";
 import { parseManualEntryIdentity } from "../core/manualEntryIdentity";
 import { assignManualIdentityWithDb } from "./manualEntryIdentities";
+import { COMPLETION_DATE_RETIRE_SQL, COMPLETION_DATE_TABLE_SQL, verifyCompletionDateSchema } from "./completionDateRepo";
 
-export const DATABASE_SCHEMA_VERSION = 10;
+export const DATABASE_SCHEMA_VERSION = 11;
 export const MANUAL_ENTRY_IDENTITIES_TABLE_SQL = `CREATE TABLE manual_entry_identities (
   portable_id TEXT PRIMARY KEY NOT NULL,
   saved_title_id TEXT NOT NULL UNIQUE,
@@ -152,6 +153,7 @@ export type DatabaseMigrationHooks = {
   beforeVersion9Published?: () => void | Promise<void>;
   afterVersion9Published?: () => void | Promise<void>;
   afterVersion10Published?: () => void | Promise<void>;
+  beforeVersion11Published?: () => void | Promise<void>;
   afterV8TablesCreated?: () => void | Promise<void>;
   beforeVersion8Published?: () => void | Promise<void>;
   afterVersion8Published?: () => void | Promise<void>;
@@ -719,6 +721,7 @@ export async function evolveDatabaseSchema(
       await verifyOrganizationSchemaWithDb(db);
       await verifyPersonalProgressSchemaWithDb(db);
       await verifyGranularSchema(db);
+      await verifyCompletionDateSchema(db);
       return;
     }
     const hasSavedTitles = await tableExists(db, "saved_titles");
@@ -776,10 +779,17 @@ export async function evolveDatabaseSchema(
       await db.execAsync("PRAGMA user_version = 9;");
       await hooks.afterVersion9Published?.();
     } else await verifyPersonalProgressSchemaWithDb(db);
-    await db.execAsync(GRANULAR_SCHEMA_SQL);
-    await verifyGranularSchema(db);
-    await db.execAsync("PRAGMA user_version = 10;");
-    await hooks.afterVersion10Published?.();
+    if (currentVersion < 10) {
+      await db.execAsync(GRANULAR_SCHEMA_SQL);
+      await verifyGranularSchema(db);
+      await db.execAsync("PRAGMA user_version = 10;");
+      await hooks.afterVersion10Published?.();
+    } else await verifyGranularSchema(db);
+    await db.execAsync(COMPLETION_DATE_TABLE_SQL);
+    await db.execAsync(COMPLETION_DATE_RETIRE_SQL);
+    await verifyCompletionDateSchema(db);
+    await hooks.beforeVersion11Published?.();
+    await db.execAsync("PRAGMA user_version = 11;");
     if (await readUserVersion(db) !== DATABASE_SCHEMA_VERSION) {
       throw new Error(`La evolución SQLite no alcanzó la versión ${DATABASE_SCHEMA_VERSION}.`);
     }

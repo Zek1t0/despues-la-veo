@@ -13,7 +13,7 @@ function open(file) { const f = fixture(file); fixtures.add(f); return f; }
 const evolve = (f, hooks) => schema.readUserVersion(f.db).then(v => schema.evolveDatabaseSchema(f.db, v, hooks));
 const inspect = (f, sql, ...params) => f.sqlite.prepare(sql).all(...params);
 const catalog = f => inspect(f, 'SELECT * FROM sqlite_master ORDER BY name');
-const rows = f => Object.fromEntries(inspect(f, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'granular_*' ORDER BY name")
+const rows = f => Object.fromEntries(inspect(f, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'granular_*' AND name <> 'personal_title_completion' ORDER BY name")
   .map(({name}) => [name, inspect(f, `SELECT * FROM ${name} ORDER BY 1`)]));
 const season = episode => ({ mode:'season-episode', season:3, episode });
 const chapter = chapter => ({ mode:'chapter', chapter });
@@ -163,9 +163,9 @@ async function verifyGroupRemoval(f) {
 async function main() {
   const empty = open();
   await evolve(empty);
-  assert.equal(await schema.readUserVersion(empty.db),10);
+  assert.equal(await schema.readUserVersion(empty.db),11);
   const future = open();
-  future.sqlite.exec('PRAGMA user_version=11');
+  future.sqlite.exec('PRAGMA user_version=12');
   await assert.rejects(evolve(future), /no soportada/);
 
   const historical = open();
@@ -176,7 +176,8 @@ async function main() {
 
   // Reconstruct the v9 checkpoint: the v10 migration is additive.
   const f = historical;
-  f.sqlite.exec(`DROP TABLE granular_decisions; DROP TABLE granular_unit_references;
+  f.sqlite.exec(`DROP TRIGGER retire_title_completion; DROP TABLE personal_title_completion;
+    DROP TABLE granular_decisions; DROP TABLE granular_unit_references;
     DROP TABLE granular_group_references; DROP TABLE granular_units; DROP TABLE granular_groups;
     DROP TABLE granular_title_state; DROP TABLE granular_guide_indices; DROP TABLE granular_guide_snapshots; PRAGMA user_version=9;`);
   await f.db.runAsync("INSERT INTO personal_collections VALUES ('TEST-c','TEST','TEST summary',1,2)");

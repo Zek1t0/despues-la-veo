@@ -1,0 +1,116 @@
+import { consumptionPeriodRange, type ConsumptionCategory, type ConsumptionFilters,
+  type ConsumptionPeriod } from "../core/consumptionHistory";
+import { isEditorialChapter, parseEditorialChapter } from "../core/editorialChapter";
+import { parseEditorialEpisode } from "../core/editorialEpisode";
+import { metadataObject } from "../core/metadataValidation";
+import { parseProgressPosition } from "../core/personalProgress";
+import type { SchemaDatabase } from "./databaseSchema";
+
+type ReadDb = Pick<SchemaDatabase, "getAllAsync">;
+type RecordKind = "completion" | "episode" | "chapter" | "special";
+type HistoryScope = { kind: "dated"; period: ConsumptionPeriod } | { kind: "undated" };
+export type HistoryCursor = Readonly<{ day: string | null; kind: RecordKind; id: string }>;
+export type HistoryQuery = Readonly<{ scope: HistoryScope; filters?: ConsumptionFilters; limit?: number }>;
+
+const categorySql = `CASE
+  WHEN s.content_family IN ('anime', 'manga', 'manhwa', 'manhua') THEN s.content_family
+  WHEN s.primary_format IN ('movie', 'tv') THEN s.primary_format ELSE 'other' END`;
+const referenceMatch = "r.owner_id = h.itemId AND r.entity_id = h.id";
+
+const projection = `WITH history AS (
+  SELECT s.id, s.id AS itemId, s.title, ${categorySql} AS category, 'completion' AS kind,
+    c.completed_on AS day, 0 AS retired, NULL AS coordinate, NULL AS label
+  FROM saved_titles s LEFT JOIN personal_title_completion c ON c.saved_title_id = s.id
+  WHERE s.status = 'done' AND s.medium IN ('audiovisual', 'comic')
+  UNION ALL
+  SELECT u.id, s.id, s.title, ${categorySql},
+    CASE WHEN json_extract(u.coordinate, '$.kind') = 'chapter' OR u.sort_kind = 2 THEN 'chapter'
+         WHEN json_extract(u.coordinate, '$.kind') = 'episode' OR u.sort_kind IN (0, 1) THEN 'episode'
+         ELSE 'special' END,
+    d.consumed_on, u.retired, u.coordinate, u.label
+  FROM granular_decisions d
+  JOIN granular_units u ON u.owner_id = d.owner_id AND u.id = d.unit_id
+  JOIN saved_titles s ON s.id = d.owner_id
+  WHERE d.marked = 1 AND s.medium IN ('audiovisual', 'comic')
+)`;
+
+function conditions(filters: ConsumptionFilters, period?: ConsumptionPeriod) {
+  const sql: string[] = [];
+  const params: (string | number)[] = [];
+  const range = period && consumptionPeriodRange(period);
+  if (range) {
+    sql.push("h.day >= ? AND h.day < ?");
+    params.push(...range);
+  }
+  if (filters.category !== undefined) {
+    sql.push("h.category = ?");
+    params.push(filters.category);
+  }
+  if (filters.itemId !== undefined) {
+    sql.push("h.itemId = ?");
+    params.push(filters.itemId);
+  }
+  const source = filters.source;
+  if (source === "completion") sql.push("h.kind = 'completion'");
+  if (source === "manual") {
+    sql.push(`h.kind <> 'completion' AND NOT EXISTS (SELECT 1 FROM granular_unit_references r WHERE ${referenceMatch})`);
+  }
+  if (source && typeof source === "object") {
+    sql.push(`h.kind <> 'completion' AND EXISTS (
+      SELECT 1 FROM granular_unit_references r WHERE ${referenceMatch} AND r.provider = ?
+    )`);
+    params.push(source.provider);
+  }
+  return { sql, params };
+}
+
+type HistoryRow = HistoryCursor & { itemId: string; title: string; category: ConsumptionCategory;
+  retired: number; coordinate: string | null; label: string | null; providers: string };
+
+export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery, cursor?: HistoryCursor) {
+  const dated = query.scope.kind === "dated";
+  const { sql, params } = conditions(query.filters ?? {}, query.scope.kind === "dated" ? query.scope.period : undefined);
+  const limit = query.limit ?? 40;
+  const take = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 40;
+  sql.push(dated ? "h.day IS NOT NULL" : "h.day IS NULL");
+  if (cursor) {
+    if (dated !== (cursor.day !== null)) throw new Error("Cursor incompatible con el historial.");
+    if (cursor.day === null) {
+      sql.push("(h.kind, h.id) > (?, ?)");
+      params.push(cursor.kind, cursor.id);
+    } else {
+      sql.push("(h.day < ? OR (h.day = ? AND (h.kind, h.id) > (?, ?)))");
+      params.push(cursor.day, cursor.day, cursor.kind, cursor.id);
+    }
+  }
+  const rows = await db.getAllAsync<HistoryRow>(`${projection}, page AS (
+    SELECT h.* FROM history h WHERE ${sql.join(" AND ")}
+    ORDER BY h.day DESC, h.kind, h.id LIMIT ?
+  )
+  SELECT h.*, (SELECT json_group_array(provider) FROM (
+    SELECT DISTINCT r.provider FROM granular_unit_references r
+    WHERE h.kind <> 'completion' AND ${referenceMatch} ORDER BY r.provider
+  )) AS providers FROM page h
+  ORDER BY h.day DESC, h.kind, h.id;`, ...params, take + 1);
+  const records = rows.slice(0, take).map(row => {
+    const { providers, coordinate, retired, ...record } = row;
+    const descriptor: unknown = coordinate === null ? null : JSON.parse(coordinate);
+    const position = isEditorialChapter(descriptor) ? parseEditorialChapter(descriptor) :
+      metadataObject(descriptor) && descriptor.kind === "episode" ?
+        parseEditorialEpisode(descriptor) : parseProgressPosition(descriptor);
+    const sources: string[] = JSON.parse(providers);
+    return { ...record, position, retired: retired === 1,
+      sources: row.kind === "completion" ? ["completion"] : sources.length ? sources : ["manual"] };
+  });
+  const last = records.at(-1);
+  return { records, next: rows.length > take && last ? { day: last.day, kind: last.kind, id: last.id } : undefined };
+}
+
+export function readConsumptionStatsWithDb(db: ReadDb, period: ConsumptionPeriod, filters: ConsumptionFilters = {}) {
+  const { sql, params } = conditions(filters, period);
+  return db.getAllAsync<{ category: ConsumptionCategory; kind: RecordKind; total: number; undated: number }>(`
+    ${projection}
+    SELECT h.category, h.kind, COUNT(*) AS total, COUNT(*) - COUNT(h.day) AS undated
+    FROM history h ${sql.length ? `WHERE ${sql.join(" AND ")}` : ""}
+    GROUP BY h.category, h.kind ORDER BY h.category, h.kind;`, ...params);
+}

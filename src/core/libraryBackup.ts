@@ -1,6 +1,7 @@
 import { parseLibraryBackupV11, type ParsedLibraryBackupV11 } from "./libraryBackupV11";
 import { parseLibraryBackupV12, type ParsedLibraryBackupV12 } from "./libraryBackupV12";
 import { parseLibraryBackupV13, type ParsedLibraryBackupV13 } from "./libraryBackupV13";
+import { parseLibraryBackupV14, type ParsedLibraryBackupV14 } from "./libraryBackupV14";
 import { parseLibraryBackupV10, type ParsedLibraryBackupV10 } from "./libraryBackupV10";
 import { parseLibraryBackupV9, type ParsedLibraryBackupV9 } from "./libraryBackupV9";
 import { parseLibraryBackupV8, type ParsedLibraryBackupV8 } from "./libraryBackupV8";
@@ -30,7 +31,8 @@ export type ParsedLibraryBackup =
   | ParsedLibraryBackupV10
   | ParsedLibraryBackupV11
   | ParsedLibraryBackupV12
-  | ParsedLibraryBackupV13;
+  | ParsedLibraryBackupV13
+  | ParsedLibraryBackupV14;
 export type LibraryBackupParseResult =
   | { ok: true; payload: ParsedLibraryBackup }
   | { ok: false; error: BackupValidationError };
@@ -48,6 +50,7 @@ export function parseLibraryBackup(jsonText: string): LibraryBackupParseResult {
   const version = (parsed as Record<string, unknown>).version;
   if (version === 12) return parseLibraryBackupV12(jsonText);
   if (version === 13) return parseLibraryBackupV13(jsonText);
+  if (version === 14) return parseLibraryBackupV14(jsonText);
   if (version === 11) return parseLibraryBackupV11(jsonText);
   if (version === 10) return parseLibraryBackupV10(jsonText);
   if (version === 9) return parseLibraryBackupV9(jsonText);
@@ -61,6 +64,6 @@ export function parseLibraryBackup(jsonText: string): LibraryBackupParseResult {
   if (version === 6) return parseLibraryBackupV6(jsonText);
   return {
     ok: false,
-    error: { field: "version", message: `Versión de backup no soportada: ${String(version)}.` },
+    error: { field: "version", message: `Versión de backup no soportada: ${String(version)}. Versiones compatibles: v1–v14.` },
   };
 }

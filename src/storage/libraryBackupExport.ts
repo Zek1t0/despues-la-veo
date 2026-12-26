@@ -1,5 +1,6 @@
 import { readGranularBackupV13 } from "./granularBackup";
 import type { GranularBackupV13 } from "../core/libraryBackupV13";
+import type { BackupCompletionDecision } from "../core/libraryBackupV14";
 import { listPersonalProgressWithDb } from "./personalProgressRepo";
 import type { PersonalProgress } from "../core/personalProgress";
 import { listRecommendationsWithDb } from "./recommendationInboxRepo";
@@ -26,6 +27,7 @@ export type LibraryBackupExportData = {
   pins: BackupPinV7[];
   progress: PersonalProgress[];
   granular: GranularBackupV13;
+  completionDecisions: BackupCompletionDecision[];
   recommendations: Recommendation[];
   collections: PersonalCollection[];
   collectionMemberships: CollectionMembership[];
@@ -62,15 +64,19 @@ export async function getLibraryBackupExportDataWithDb(
   const hasProgress = await db.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_title_progress';");
   const progress = hasProgress ? Object.values(await listPersonalProgressWithDb(db, items.map(item => item.id))) : [];
   const granular = await readGranularBackupV13(db, true);
+  const hasCompletion = await db.getFirstAsync("SELECT name FROM sqlite_master WHERE type='table' AND name='personal_title_completion';");
+  const completionDecisions = hasCompletion ? await db.getAllAsync<BackupCompletionDecision>(
+    "SELECT saved_title_id AS itemId, completed_on AS completedOn FROM personal_title_completion ORDER BY saved_title_id;"
+  ) : [];
   const pins = await listAllPinsForBackupV5WithDb(db);
   if (await hasMetadataSchemaWithDb(db)) {
     const activityRows = await db.getAllAsync<Record<string, unknown>>(
       "SELECT * FROM library_activity_events WHERE occurred_at>=? ORDER BY occurred_at DESC,id DESC LIMIT 2000;", Date.now() - 90 * 86400000);
     const activity = activityRows.map(row => parsePortableActivity({ id: row.id, itemId: row.saved_title_id, occurredAt: row.occurred_at,
       kind: row.kind, origin: row.origin, fields: JSON.parse(String(row.fields_json)), operationKey: row.operation_key }));
-    return { items, pins, progress, granular, recommendations, collections, collectionMemberships, appearanceAvailability, preferences: await readMediaPreferencesWithDb(db), activity };
+    return { items, pins, progress, granular, completionDecisions, recommendations, collections, collectionMemberships, appearanceAvailability, preferences: await readMediaPreferencesWithDb(db), activity };
   }
-  return { items, pins, progress, granular, recommendations, collections, collectionMemberships, appearanceAvailability };
+  return { items, pins, progress, granular, completionDecisions, recommendations, collections, collectionMemberships, appearanceAvailability };
 }
 
 export async function getLibraryBackupExportData(

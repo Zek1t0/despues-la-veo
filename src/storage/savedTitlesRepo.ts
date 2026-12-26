@@ -7,6 +7,8 @@ import { publishMediaPreferences } from "./mediaPreferencesRepo";
 import { ensureMetadataStateWithDb, hasMetadataSchemaWithDb, updateMediaMetadataWithDb, writeMetadataStateWithDb } from "./mediaMetadataRepo";
 import { initialMetadataState, legacyMetadataSnapshot as providerSnapshot } from "../core/mediaMetadataState";
 import { publishLibraryInvalidation } from "./libraryInvalidation";
+import { parseCompletionDate, type CompletionEdit, type CompletionSnapshot } from "../core/completionDate";
+import { readCompletionWithDb, writeCompletionWithDb } from "./completionDateRepo";
 import type {
   SavedTitle,
   SavedTitleWithProviderReferences,
@@ -119,7 +121,49 @@ export async function updateSavedTitleMetadata(
       updated = await updateSavedTitleMetadataWithDb(db, id, patch);
     });
     if (!updated) throw new Error("No se pudo completar la actualización de metadata.");
+    publishLibraryInvalidation([id]);
     return updated;
+  });
+}
+
+export async function getSavedTitleCompletion(id: string): Promise<CompletionSnapshot | null> {
+  const db = await initDb();
+  return runSerializedStorageMutation(() => readCompletionWithDb(db, id));
+}
+
+/** Caller owns a serialized transaction. */
+export async function editSavedTitleCompletionWithDb(
+  db: SavedTitlesMutationDatabase, id: string, edit: CompletionEdit, now = Date.now()
+): Promise<{ completion: CompletionSnapshot; changed: boolean }> {
+  const current = await readCompletionWithDb(db, id);
+  if (!current || current.status !== edit.expected.status ||
+      current.updatedAt !== edit.expected.updatedAt || current.revision !== edit.expected.revision ||
+      current.completedOn !== edit.expected.completedOn) {
+    throw new Error("El estado o la fecha cambiaron. Volvé a abrir la edición.");
+  }
+  if (!["planned", "watching", "done", "dropped"].includes(edit.status) ||
+      (edit.status !== "done" && edit.completedOn !== undefined)) {
+    throw new Error("Estado incompatible con la fecha de finalización.");
+  }
+  const completedOn = edit.completedOn === undefined ? undefined : parseCompletionDate(edit.completedOn, new Date(now));
+  const statusChanged = current.status !== edit.status;
+  const dateChanged = completedOn !== undefined && completedOn !== current.completedOn;
+  if (statusChanged) await updateSavedTitleMetadataWithDb(db, id, { status: edit.status }, () => now);
+  if (dateChanged) await writeCompletionWithDb(db, id, completedOn);
+  const completion = statusChanged || dateChanged ? await readCompletionWithDb(db, id) : current;
+  if (!completion) throw new Error("El título guardado no existe.");
+  return { completion, changed: statusChanged || dateChanged };
+}
+
+export async function editSavedTitleCompletion(id: string, edit: CompletionEdit): Promise<CompletionSnapshot> {
+  return runSerializedStorageMutation(async () => {
+    const db = await initDb();
+    let result!: Awaited<ReturnType<typeof editSavedTitleCompletionWithDb>>;
+    await db.withTransactionAsync(async () => {
+      result = await editSavedTitleCompletionWithDb(db, id, edit);
+    });
+    if (result.changed) publishLibraryInvalidation([id]);
+    return result.completion;
   });
 }
 
