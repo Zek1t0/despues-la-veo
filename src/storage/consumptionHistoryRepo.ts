@@ -3,6 +3,8 @@ import { consumptionPeriodRange, type ConsumptionCategory, type ConsumptionFilte
 import { isEditorialChapter, parseEditorialChapter } from "../core/editorialChapter";
 import { parseEditorialEpisode } from "../core/editorialEpisode";
 import { metadataObject } from "../core/metadataValidation";
+import { parsePortableMetadata } from "../core/mediaMetadataState";
+import { sensitiveSignal } from "../core/sensitiveContent";
 import { parseProgressPosition } from "../core/personalProgress";
 import type { SchemaDatabase } from "./databaseSchema";
 
@@ -34,9 +36,34 @@ const projection = `WITH history AS (
   WHERE d.marked = 1 AND s.medium IN ('audiovisual', 'comic')
 )`;
 
-function conditions(filters: ConsumptionFilters, period?: ConsumptionPeriod) {
+async function hiddenTitleIds(db: ReadDb, hideSensitive?: boolean) {
+  if (!hideSensitive) return [];
+  const rows = await db.getAllAsync<{ id: string; external_id: string; document_json: string }>(`
+    SELECT s.saved_title_id AS id, s.external_id, m.document_json
+    FROM media_metadata_selection s
+    JOIN media_metadata m USING (saved_title_id, provider, resource_namespace, external_id)
+    JOIN media_provider_references r USING (saved_title_id, provider, resource_namespace, external_id)
+    WHERE s.provider = 'kitsu' AND s.resource_namespace = 'anime'
+      AND NOT EXISTS (SELECT 1 FROM manual_entry_identities i WHERE i.saved_title_id = s.saved_title_id);`);
+  return rows.flatMap(row => {
+    try {
+      const stored: unknown = JSON.parse(row.document_json);
+      const metadata = parsePortableMetadata(metadataObject(stored) ? stored.metadata ?? stored : stored);
+      return metadata.provenance.reference.externalId === row.external_id && sensitiveSignal(metadata) === true ? [row.id] : [];
+    } catch {
+      return []; // An unreadable document does not establish the explicit signal.
+    }
+  });
+}
+
+async function conditions(db: ReadDb, filters: ConsumptionFilters, period?: ConsumptionPeriod) {
   const sql: string[] = [];
   const params: (string | number)[] = [];
+  const hidden = await hiddenTitleIds(db, filters.hideSensitive);
+  if (hidden.length) {
+    sql.push("h.itemId NOT IN (SELECT value FROM json_each(?))");
+    params.push(JSON.stringify(hidden));
+  }
   const range = period && consumptionPeriodRange(period);
   if (range) {
     sql.push("h.day >= ? AND h.day < ?");
@@ -69,7 +96,7 @@ type HistoryRow = HistoryCursor & { itemId: string; title: string; category: Con
 
 export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery, cursor?: HistoryCursor) {
   const dated = query.scope.kind === "dated";
-  const { sql, params } = conditions(query.filters ?? {}, query.scope.kind === "dated" ? query.scope.period : undefined);
+  const { sql, params } = await conditions(db, query.filters ?? {}, query.scope.kind === "dated" ? query.scope.period : undefined);
   const limit = query.limit ?? 40;
   const take = Number.isFinite(limit) ? Math.max(1, Math.min(100, Math.trunc(limit))) : 40;
   sql.push(dated ? "h.day IS NOT NULL" : "h.day IS NULL");
@@ -106,11 +133,20 @@ export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery,
   return { records, next: rows.length > take && last ? { day: last.day, kind: last.kind, id: last.id } : undefined };
 }
 
-export function readConsumptionStatsWithDb(db: ReadDb, period: ConsumptionPeriod, filters: ConsumptionFilters = {}) {
-  const { sql, params } = conditions(filters, period);
+export async function readConsumptionStatsWithDb(db: ReadDb, period: ConsumptionPeriod, filters: ConsumptionFilters = {}) {
+  const { sql, params } = await conditions(db, filters, period);
   return db.getAllAsync<{ category: ConsumptionCategory; kind: RecordKind; total: number; undated: number }>(`
     ${projection}
     SELECT h.category, h.kind, COUNT(*) AS total, COUNT(*) - COUNT(h.day) AS undated
     FROM history h ${sql.length ? `WHERE ${sql.join(" AND ")}` : ""}
     GROUP BY h.category, h.kind ORDER BY h.category, h.kind;`, ...params);
+}
+
+export async function findConsumptionWorksWithDb(db: ReadDb, search: string, hideSensitive: boolean) {
+  const hidden = await hiddenTitleIds(db, hideSensitive);
+  return db.getAllAsync<{ id: string; title: string }>(`
+    SELECT id, title FROM saved_titles
+    WHERE medium IN ('audiovisual', 'comic') AND instr(lower(title), lower(?)) > 0
+      AND id NOT IN (SELECT value FROM json_each(?))
+    ORDER BY title COLLATE NOCASE, id LIMIT 20;`, search.trim(), JSON.stringify(hidden));
 }

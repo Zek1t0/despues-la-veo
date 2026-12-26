@@ -8,8 +8,9 @@ import { setPersonalProgress } from "../../storage/personalProgressRepo";
 import { readMediaPreferencesWithDb, subscribeMediaPreferences, setMediaLanguages } from "../../storage/mediaPreferencesRepo";
 import * as SQLite from "expo-sqlite";
 import { enableAndVerifyForeignKeys, ensureLibrarySchema, type SchemaDatabase } from "../../storage/databaseSchema";
-import { saveProviderTitle, attachProviderReferenceWithDb, updateSavedTitleMetadataWithDb, setPersonalRatingWithDb, type SavedTitlesMutationDatabase } from "../../storage/savedTitlesRepo";
+import { saveProviderTitle, attachProviderReferenceWithDb, editSavedTitleCompletionWithDb, updateSavedTitleMetadataWithDb, setPersonalRatingWithDb, type SavedTitlesMutationDatabase } from "../../storage/savedTitlesRepo";
 import { upsertSavedTitleAndCleanPinsWithDb, deleteSavedTitleAndPinsWithDb } from "../../storage/savedTitleIntegrity";
+import { readCompletionWithDb } from "../../storage/completionDateRepo";
 import { getLibraryScreenSnapshot } from "../../storage/libraryScreenSnapshot";
 import { getTitleDetailPinSnapshot } from "../../storage/titleDetailPinSnapshot";
 import { setTitlePinStateWithDb } from "../../storage/titlePinsRepo";
@@ -87,6 +88,9 @@ export async function createReviewSession(options: Readonly<{
     },
     deleteSavedTitle: (id: string) => transaction(current => deleteSavedTitleAndPinsWithDb(current, id), db),
     upsertSavedTitle: (item: Parameters<typeof upsertSavedTitleAndCleanPinsWithDb>[1]) => transaction(current => upsertSavedTitleAndCleanPinsWithDb(current, item), db),
+    getSavedTitleCompletion: (id: string) => transaction(current => readCompletionWithDb(current, id), db),
+    editSavedTitleCompletion: async (id: string, edit: Parameters<typeof editSavedTitleCompletionWithDb>[2]) =>
+      (await transaction(current => editSavedTitleCompletionWithDb(current, id, edit), db)).completion,
     updateSavedTitleMetadata: (id: string, patch: Parameters<typeof updateSavedTitleMetadataWithDb>[2]) => transaction(current => updateSavedTitleMetadataWithDb(current, id, patch), db),
     setPersonalRating: (id: string, value: Parameters<typeof setPersonalRatingWithDb>[2]) => transaction(current => setPersonalRatingWithDb(current, id, value), db),
     setTitlePinState: (id: string, context: Parameters<typeof setTitlePinStateWithDb>[2], pinnedAt: number | null) => transaction(current => setTitlePinStateWithDb(current, id, context, pinnedAt), db),

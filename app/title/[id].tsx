@@ -3,6 +3,9 @@ import { GranularPreview, granularTitleEligible } from "../../src/components/gra
 import { MangaDexLink } from "../../src/components/granular/MangaDexLink";
 import { OrganizationButton, OrganizationInput } from "../../src/components/organization/OrganizationUI";
 import { PersonalProgressSection } from "../../src/components/progress/PersonalProgressSection";
+import { CompletionDatePanel } from "../../src/components/progress/CompletionDatePanel";
+import type { CompletionEdit, CompletionSnapshot } from "../../src/core/completionDate";
+import { civilDateLabel } from "../../src/core/granularCoverage";
 import type { ProgressIntent } from "../../src/storage/personalProgressRepo";
 import type { PersonalProgress } from "../../src/core/personalProgress";
 import { radius, space, type } from "../../src/theme/presentation";
@@ -68,6 +71,8 @@ import {
 } from "../../src/core/titleDetailPinContext";
 import {
   deleteSavedTitle,
+  editSavedTitleCompletion,
+  getSavedTitleCompletion,
   setPersonalRating,
   updateSavedTitleMetadata,
   type SavedTitleMetadataPatch,
@@ -162,7 +167,7 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 const savePersonalProgress = async (intent: ProgressIntent) => (await import("../../src/storage/personalProgressRepo")).setPersonalProgress(intent);
-type DetailParams = { calendar?: string | string[]; id?: string | string[]; pinContext?: string | string[]; tag?: string | string[] };
+type DetailParams = { calendar?: string | string[]; history?: string | string[]; id?: string | string[]; pinContext?: string | string[]; tag?: string | string[] };
 export type TitleDetailServices = Readonly<{
   setPersonalProgress?: typeof savePersonalProgress;
   metadataRefreshService?: SavedMetadataRefreshService;
@@ -191,7 +196,8 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
-  const { id, pinContext, tag, calendar } = useParams();
+  const { id, pinContext, tag, calendar, history } = useParams();
+  const localOpening = calendar === "1" || history === "1";
 
   const [section, setSection] = useState<DetailSection>("summary");
   const scroll = useRef<ScrollView>(null);
@@ -202,9 +208,14 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   const ratingSaveLock = useRef(false);
   const statusSaveLock = useRef(false);
   const [savingStatus,setSavingStatus]=useState(false);
+  const statusTrigger = useRef<View>(null);
+  const dateTrigger = useRef<View>(null);
+  const [completion, setCompletion] = useState<{ id: string; value: CompletionSnapshot } | null>(null);
+  const [completionDraft, setCompletionDraft] = useState<{ id: string; expected: CompletionSnapshot; status: TitleStatus; fromDate: boolean } | null>(null);
   const [quickTarget, setQuickTarget] = useState(false);
   useEffect(() => {
     setRatingDraft(null);
+    setCompletionDraft(null);
     setQuickTarget(false);
   }, [id]);
   useEffect(() => {
@@ -246,7 +257,14 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   // Hiding/revealing the same navigation must not create another automatic opening.
   const automaticOpening=useRef<{id:unknown;used:boolean}>({id,used:false});
   if(automaticOpening.current.id!==id)automaticOpening.current={id,used:false};
-  const claimAutomaticOpening=useCallback(()=>{if(calendar==="1"||automaticOpening.current.id!==id||automaticOpening.current.used)return false;automaticOpening.current.used=true;return true;},[id,calendar]);
+  const claimAutomaticOpening=useCallback(()=>{if(localOpening||automaticOpening.current.id!==id||automaticOpening.current.used)return false;automaticOpening.current.used=true;return true;},[id,localOpening]);
+  const completionId = !bindings && item?.status === "done" && item.id === id && focused ? item.id : null;
+  useEffect(() => {
+    if (!completionId) return;
+    return observeLibraryProjection(() => getSavedTitleCompletion(completionId), value => {
+      setCompletion(value && { id: completionId, value });
+    }, ids => ids.includes(completionId), () => setCompletion(null), true);
+  }, [completionId]);
   const accessKey=JSON.stringify([id,item?.id,item?.createdAt,preference.updatedAt,item?.metadataState?.selection,
     item?.metadataState?activeMetadataDocument(item.metadataState)?.changedAt:null]);
   useEffect(()=>{setRevealed(null);},[accessKey]);
@@ -549,17 +567,38 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
   );
 
   const setStatus = useCallback(
-    async (status: TitleStatus) => {
-      if (statusSaveLock.current) return;
+    async (status: TitleStatus, fromDate = false) => {
+      if (!item || statusSaveLock.current) return;
       statusSaveLock.current = true; setSavingStatus(true);
       try {
+        if (!bindings && (status === "done" || item.status === "done")) {
+          const expected = await getSavedTitleCompletion(item.id);
+          if (visibleTitleId.current !== item.id) return;
+          if (!expected || expected.status !== item.status) throw new Error("El estado cambió. Volvé a abrir la edición.");
+          if (status === "done" || expected.completedOn) {
+            setCompletionDraft({ id: item.id, expected, status, fromDate });
+            return;
+          }
+          const confirmed = await editSavedTitleCompletion(item.id, { expected, status });
+          setItem(current => current?.id === item.id && current.updatedAt <= confirmed.updatedAt ?
+            { ...current, status: confirmed.status, updatedAt: confirmed.updatedAt } : current);
+          return;
+        }
         await save({ status });
       } catch (e: any) {
         Alert.alert("Error", e?.message ?? "No se pudo guardar el estado.");
       } finally { statusSaveLock.current = false; setSavingStatus(false); }
     },
-    [save]
+    [item, bindings, save]
   );
+
+  async function confirmCompletion(id: string, edit: CompletionEdit) {
+    const confirmed = await editSavedTitleCompletion(id, edit);
+    if (visibleTitleId.current !== id) return;
+    setCompletion({ id, value: confirmed });
+    setItem(current => current?.id === id && current.updatedAt <= confirmed.updatedAt ?
+      { ...current, status: confirmed.status, updatedAt: confirmed.updatedAt } : current);
+  }
 
   const saveNotes = useCallback(async () => {
     if (!item || notesLock.current) return;
@@ -749,7 +788,7 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
           width: "100%",
         }}
       >
-        <TitleDetailHeader cacheOnly={calendar==="1"} identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl}
+        <TitleDetailHeader cacheOnly={localOpening} identity={item.id} {...savedMediaPresentation(item)} posterUrl={item.posterUrl}
           title={displayItem?.title ?? item.title} subtitle={`${mediaClassificationLabel(item)} · ${mediaYearLabel(item.medium)}: ${item.year ?? "Sin fecha"}`}
           genres={item.genres} fallbackLabel={displayItem && titleFallbackLabel(displayItem.resolvedTitle)} />
         {!bindings && manualEditable && <Pressable accessibilityRole="button"
@@ -759,13 +798,20 @@ export default function TitleDetailScreen({ bindings }: { bindings?: TitleDetail
         </Pressable>}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }}>
-          <View style={{ flexGrow: 1, flexBasis: 140, minWidth: 0 }}><OptionMenu stretch title="Estado" label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`} icon="chevron-down"
+          <View style={{ flexGrow: 1, flexBasis: 140, minWidth: 0 }}><OptionMenu anchorRef={statusTrigger} stretch title="Estado" label={titleStatusLabel(item.status, item.medium)} accessibilityLabel={`Cambiar estado: ${titleStatusLabel(item.status, item.medium)}`} icon="chevron-down"
             options={STATUS_VALUES.map(value => ({ label: titleStatusLabel(value, item.medium), selected: item.status === value, disabled: savingStatus,
               onPress: () => { if (item.status !== value) void setStatus(value); } }))} /></View>
           <OrganizationButton label={item.personalRating == null ? "Calificar" : formatPersonalRating(item.personalRating)} accessibilityLabel={item.personalRating == null ? "Calificar" : `Puntuación personal: ${formatPersonalRating(item.personalRating)} de 10`} icon="star-outline" buttonRef={ratingTrigger} onPress={() => openRating()} />
           {!bindings && <OrganizationButton label="Colecciones del título" icon="folder-outline" iconOnly
             onPress={openCollections} />}
         </View>
+        {!bindings && item.status === "done" && <OrganizationButton buttonRef={dateTrigger} icon="calendar-outline"
+          label={completion?.id === item.id && completion.value.completedOn
+            ? `Finalización: ${civilDateLabel(completion.value.completedOn)}` : "Fecha de finalización"}
+          accessibilityLabel="Editar fecha de finalización" disabled={savingStatus} onPress={() => void setStatus("done", true)} />}
+        {completionDraft?.id === item.id && <CompletionDatePanel expected={completionDraft.expected} status={completionDraft.status}
+          triggerRef={completionDraft.fromDate ? dateTrigger : statusTrigger} onClose={() => setCompletionDraft(null)}
+          onSave={edit => confirmCompletion(item.id, edit)} />}
         <DetailSections value={section} onChange={value => { setQuickTarget(false); setSection(value); }} personal />
         <View aria-hidden={section !== "summary"} accessibilityElementsHidden={section !== "summary"} importantForAccessibility={section === "summary" ? "auto" : "no-hide-descendants"}
           style={{ gap: space.md, display: section === "summary" ? "flex" : "none" }}>

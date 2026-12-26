@@ -9,6 +9,7 @@ export type ConsumptionFilters = Readonly<{
   category?: ConsumptionCategory;
   itemId?: string;
   source?: ConsumptionSource;
+  hideSensitive?: boolean;
 }>;
 
 export function consumptionPeriodRange(period: ConsumptionPeriod): readonly [string, string] | null {

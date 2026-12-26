@@ -6,8 +6,8 @@
 
 ## 2. Interfaz V4 e integración
 
-- [ ] 2.1 Integrar la fecha opcional al completar y su edición en ficha. Comprobar Hoy, fecha manual, omisión, cancelación, retiro y aviso al salir de Completado mediante los controles de estado existentes.
-- [ ] 2.2 Añadir el acceso desde Actividad y la pantalla secundaria con Historial y Estadísticas. Comprobar filtros compartidos, mes/año/totalidad, distinción de recuentos, Sin fecha, retorno contextual y estados de carga, vacío y error con componentes V4.
+- [x] 2.1 Integrar la fecha opcional al completar y su edición en ficha. Comprobar Hoy, fecha manual, omisión, cancelación, retiro y aviso al salir de Completado mediante los controles de estado existentes.
+- [x] 2.2 Añadir el acceso desde Actividad y la pantalla secundaria con Historial y Estadísticas. Comprobar filtros compartidos, mes/año/totalidad, distinción de recuentos, Sin fecha, retorno contextual y estados de carga, vacío y error con componentes V4.
 
 ## 3. Aceptación, rendimiento y regresiones relevantes
 

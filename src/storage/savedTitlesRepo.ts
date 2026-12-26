@@ -148,7 +148,11 @@ export async function editSavedTitleCompletionWithDb(
   const completedOn = edit.completedOn === undefined ? undefined : parseCompletionDate(edit.completedOn, new Date(now));
   const statusChanged = current.status !== edit.status;
   const dateChanged = completedOn !== undefined && completedOn !== current.completedOn;
-  if (statusChanged) await updateSavedTitleMetadataWithDb(db, id, { status: edit.status }, () => now);
+  if (statusChanged) {
+    const updatedAt = nextSavedTitleUpdatedAt(current.updatedAt, now);
+    await db.runAsync("UPDATE saved_titles SET status = ?, updated_at = ? WHERE id = ?;", edit.status, updatedAt, id);
+    await recordActivityWithDb(db, id, "status", ["status"], updatedAt);
+  }
   if (dateChanged) await writeCompletionWithDb(db, id, completedOn);
   const completion = statusChanged || dateChanged ? await readCompletionWithDb(db, id) : current;
   if (!completion) throw new Error("El título guardado no existe.");

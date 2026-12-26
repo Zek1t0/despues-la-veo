@@ -9,6 +9,7 @@ import React,{useCallback,useEffect,useRef,useState} from "react";
 import { AppState,FlatList,Pressable,Text,View } from "react-native";
 import { useAppTheme } from "../../src/theme/AppThemeProvider";
 import { ReleaseCalendarSummary } from "../../src/components/calendar/ReleaseCalendarSummary";
+import { OrganizationButton } from "../../src/components/organization/OrganizationUI";
 import { LibraryRunHeader } from "../../src/components/browsing/LibraryRunHeader";
 import { getLibraryUpdatesService,type LibraryUpdatesService } from "../../src/application/libraryUpdatesService";
 import type { MetadataRunSummary } from "../../src/storage/metadataRunRepo";
@@ -58,6 +59,7 @@ export function UpdatesScreen({service:injected}:{service?:LibraryUpdatesService
   data={activityRows(entries)} keyExtractor={row=>row.key} initialNumToRender={12} maxToRenderPerBatch={12} windowSize={5}
   ListHeaderComponent={<View style={{gap:14}}><Text accessibilityRole="header" style={{color:theme.global.textPrimary,fontSize:22,fontWeight:"800"}}>Actividad</Text>
     <ReleaseCalendarSummary />
+    <OrganizationButton label="Historial y estadísticas" icon="bar-chart-outline" stretch onPress={() => router.push("/historial")} />
     <LibraryRunHeader available={!!service} run={run} completedAt={completedAt} error={error} onStart={start} onCancel={()=>service?.cancel()} onRetry={()=>{if(service)read.current?.();else setRetry(value=>value+1);}} />
     {!service&&<Text style={{color:theme.global.textSecondary}}>Abriendo historial local…</Text>}
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>{([['all','Todos'],['metadata','Metadata'],['personal','Mi actividad']] as const).map(([value,label])=><View key={value}>{action(label,()=>setFilter(value),filter===value)}</View>)}</View>

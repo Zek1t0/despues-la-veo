@@ -23,7 +23,9 @@ import { useFocusEffect } from "@react-navigation/native";
 import { Tabs, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
-import { deleteSavedTitle, upsertSavedTitle } from "../../src/storage/savedTitlesRepo";
+import { deleteSavedTitle, editSavedTitleCompletion, getSavedTitleCompletion } from "../../src/storage/savedTitlesRepo";
+import type { CompletionSnapshot } from "../../src/core/completionDate";
+import { CompletionDatePanel } from "../../src/components/progress/CompletionDatePanel";
 import type { SavedTitleWithProviderReferences, TitleStatus } from "../../src/core/savedTitle";
 import { LIBRARY_PIN_CONTEXT } from "../../src/core/contextualPin";
 import {
@@ -149,7 +151,8 @@ export type LibraryScreenServices = Readonly<{
   reviewArtwork?: Readonly<Record<string, ReviewArtwork>>;
   getLibraryScreenSnapshot: typeof getLibraryScreenSnapshot;
   deleteSavedTitle: typeof deleteSavedTitle;
-  upsertSavedTitle: typeof upsertSavedTitle;
+  getSavedTitleCompletion: typeof getSavedTitleCompletion;
+  editSavedTitleCompletion: typeof editSavedTitleCompletion;
   setTitlePinState: typeof setTitlePinState;
   getViewPreference: typeof getViewPreference;
   setViewPreference: typeof setViewPreference;
@@ -157,14 +160,14 @@ export type LibraryScreenServices = Readonly<{
   useRouter: () => Pick<ReturnType<typeof useRouter>, "push">;
 }>;
 const personalLibraryServices: LibraryScreenServices = {
-  getLibraryScreenSnapshot, deleteSavedTitle, upsertSavedTitle, setTitlePinState,
+  getLibraryScreenSnapshot, deleteSavedTitle, getSavedTitleCompletion, editSavedTitleCompletion, setTitlePinState,
   getViewPreference, setViewPreference, useFocusEffect, useRouter,
 };
 
 /** Bindings are fixed for this mounted screen; default remains the personal repository. */
 export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }: { bindings?: LibraryScreenServices; resumeOnly?: boolean; onReturn?: () => void } = {}) {
   const {
-    getLibraryScreenSnapshot, deleteSavedTitle, upsertSavedTitle, setTitlePinState,
+    getLibraryScreenSnapshot, deleteSavedTitle, getSavedTitleCompletion, editSavedTitleCompletion, setTitlePinState,
     getViewPreference, setViewPreference, useFocusEffect, useRouter,
   } = bindings ?? personalLibraryServices;
   const router = useRouter();
@@ -175,6 +178,10 @@ export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }
   const [items, setItems] = useState<SavedTitleWithProviderReferences[]>([]);
   const [pinnedAtById, setPinnedAtById] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [completionDraft, setCompletionDraft] = useState<{ id: string; status: TitleStatus; expected: CompletionSnapshot } | null>(null);
+  const completionLock = useRef(false);
+  const completionAnchor = useRef<View>(null);
+  const quickButtons = useRef(new Map<string, View>());
   const [snapshotReady, setSnapshotReady] = useState(false);
   const [progressSnapshot, setProgressSnapshot] = useState<Pick<LibraryScreenSnapshot,
     "progressById" | "granularCounts" | "granularUpdatedAt" | "progressReadError">>();
@@ -462,13 +469,28 @@ export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }
   }
 
   async function toggleDone(item: SavedTitleWithProviderReferences) {
-    const now = Date.now();
-    // Rows carry a localized display title; only the original snapshot may enter storage.
-    const storedItem = items.find(candidate => candidate.id === item.id);
-    if (!storedItem) return;
-    const nextStatus: TitleStatus = storedItem.status === "done" ? "planned" : "done";
-    await upsertSavedTitle({ ...storedItem, status: nextStatus, updatedAt: now });
-    await refresh();
+    if (completionLock.current || completionDraft) return;
+    completionLock.current = true;
+    try {
+      const expected = await getSavedTitleCompletion(item.id);
+      if (!mounted.current) return;
+      if (!expected || expected.status !== item.status) throw new Error("El estado cambió. Volvé a intentar.");
+      const status = expected.status === "done" ? "planned" : "done";
+      if (status === "done" || expected.completedOn) {
+        completionAnchor.current = quickButtons.current.get(item.id) ?? null;
+        setCompletionDraft({ id: item.id, status, expected });
+        return;
+      }
+      await editSavedTitleCompletion(item.id, { status, expected });
+      await refresh();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No se pudo cambiar el estado.";
+      if (Platform.OS === "web") window.alert(message);
+      else Alert.alert("Estado", message);
+      await refresh();
+    } finally {
+      completionLock.current = false;
+    }
   }
 
   const showPinError = useCallback(() => {
@@ -587,6 +609,11 @@ export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }
 
   return (
     <>
+      {completionDraft && <CompletionDatePanel expected={completionDraft.expected} status={completionDraft.status}
+        triggerRef={completionAnchor} onClose={() => setCompletionDraft(null)} onSave={async edit => {
+          await editSavedTitleCompletion(completionDraft.id, edit);
+          await refresh();
+        }} />}
       {!bindings && !resumeOnly && <Tabs.Screen options={{ headerTitleContainerStyle: { marginStart: headerMargin },
         headerRight: () => <View style={{ marginEnd: headerMargin }}>
           <OrganizationButton label="Ajustes" icon="settings-outline" iconOnly onPress={() => router.push("/(tabs)/ajustes")} />
@@ -743,6 +770,10 @@ export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }
 
                 <View style={{ flexDirection: "row", gap: space.sm, flexWrap: "wrap", alignItems: "center" }}>
                   <Pressable
+                    ref={control => {
+                      if (control) quickButtons.current.set(item.id, control);
+                      else quickButtons.current.delete(item.id);
+                    }}
                     accessibilityLabel={
                       item.status === "done"
                         ? `Marcar ${item.title} como planeado`
@@ -750,7 +781,7 @@ export default function LibraryScreen({ bindings, resumeOnly = false, onReturn }
                     }
                     accessibilityRole="button"
                     focusable
-                    onPress={() => toggleDone(item)}
+                    onPress={() => void toggleDone(item)}
                     style={({ pressed }) => [{
                       minHeight: controlTarget,
                       justifyContent: "center",
