@@ -4,7 +4,7 @@
 TBD - created by archiving change protect-library-data-integrity. Update Purpose after archive.
 ## Requirements
 
-El formato vigente de exportación es exclusivamente v11. Las versiones v1–v10 conservan sus contratos históricos de importación, incluidas sus reglas de representación y validación.
+El formato vigente de exportación es exclusivamente v14. Las versiones v1–v13 conservan sus contratos históricos de importación, incluidas sus reglas de representación y validación.
 
 ### Requirement: el backup versión 1 representa todos los datos persistidos
 
@@ -217,7 +217,7 @@ El sistema MUST procesar independientemente los elementos elegibles y describir 
 
 ### Requirement: rechazo seguro del archivo completo
 
-El sistema MUST evitar toda modificación persistente cuando la estructura principal del backup sea inválida o su versión no sea un entero admitido entre 1 y 11. La invalidez aislada de Appearance dentro de un v4 cuya biblioteca y pins sean procesables MUST NOT convertir el archivo completo en inválido.
+El sistema MUST evitar toda modificación persistente cuando la estructura principal del backup sea inválida o su versión no sea un entero admitido entre 1 y 14. La invalidez aislada de Appearance dentro de un v4 cuya biblioteca y pins sean procesables MUST NOT convertir el archivo completo en inválido.
 
 #### Scenario: exportedAt ausente
 
@@ -241,10 +241,10 @@ El sistema MUST evitar toda modificación persistente cuando la estructura princ
 
 #### Scenario: versión no soportada
 
-- **GIVEN** un backup cuya versión no es un entero admitido entre 1 y 11
+- **GIVEN** un backup cuya versión no es un entero admitido entre 1 y 14
 - **WHEN** el usuario intenta importarlo
 - **THEN** no se modifica la biblioteca, pins ni Appearance
-- **AND** se informan las versiones compatibles
+- **AND** se informa que las versiones compatibles son v1–v14
 
 #### Scenario: corrupción estructural v3 o v4
 
@@ -951,11 +951,11 @@ El sistema MUST permitir restaurar los eventos retenidos incluidos en el backup 
 - **THEN** se reporta y omite sin crear una obra ni impedir restaurar los otros items
 
 ### Requirement: Backup v9 exporta organización desde su primera persistencia
-El contrato histórico v9 MUST incluir colecciones, membresías y recomendaciones, aun vacías, descartadas o con contenido filtrado. MUST conservar IDs estables, datos opcionales, captura original, estados, vínculos y timestamps; los títulos y todos los datos portables v8 MUST conservar sus contratos independientes. El formato histórico v10 conserva la organización y agrega progreso manual. La exportación vigente v11 MUST conservar ambos y agregar los datos granulares. MUST obtener una instantánea coherente sin credenciales, binarios, estados de red ni preferencias locales de browsing. La sección de recomendaciones MUST ser opcional para aceptar archivos v9 anteriores que no incluían Inbox; ausencia y lista vacía MUST significar ninguna aportación, nunca borrado. MUST permitir exportar e importar todos esos datos persistidos; una versión de la aplicación que todavía no soporte una sección de recomendaciones no vacía MUST rechazarla antes de escribir, sin descartarla silenciosamente.
+El contrato histórico v9 MUST incluir colecciones, membresías y recomendaciones, aun vacías, descartadas o con contenido filtrado. MUST conservar IDs estables, datos opcionales, captura original, estados, vínculos y timestamps; los títulos y todos los datos portables v8 MUST conservar sus contratos independientes. El formato histórico v10 conserva la organización y agrega progreso manual. La exportación vigente v14 MUST conservar ambos y agregar los datos granulares. MUST obtener una instantánea coherente sin credenciales, binarios, estados de red ni preferencias locales de browsing. La sección de recomendaciones MUST ser opcional para aceptar archivos v9 anteriores que no incluían Inbox; ausencia y lista vacía MUST significar ninguna aportación, nunca borrado. MUST permitir exportar e importar todos esos datos persistidos; una versión de la aplicación que todavía no soporte una sección de recomendaciones no vacía MUST rechazarla antes de escribir, sin descartarla silenciosamente.
 
 #### Scenario: Exportar cada entrega
-- **WHEN** se exportan una colección vacía, otra poblada y recomendaciones en los tres estados desde la versión con progreso
-- **THEN** el archivo declara v11 y contiene toda la organización, progreso manual, bloque granular obligatorio y datos portables previos, sin omitir datos persistidos
+- **WHEN** se exportan una colección vacía, otra poblada y recomendaciones en los tres estados desde la versión actual
+- **THEN** el archivo declara v14 y contiene toda la organización, progreso manual, los bloques obligatorios y los datos portables previos, sin omitir datos persistidos
 
 #### Scenario: Filtrado o captura sin vínculo
 - **WHEN** se exporta con contenido sensible oculto y recomendaciones Pendientes
@@ -1003,11 +1003,11 @@ El sistema MUST conservar parsers, validaciones, presencia/null, resolución por
 - **THEN** conserva datos e identidades resolubles, contexto, fechas y personales sin consultas remotas y una segunda importación no genera duplicados
 
 ### Requirement: Backup v10 transporta progreso completo y mantiene historia
-El formato histórico v10 y la exportación vigente v11 MUST incluir la sección de progreso aun vacía, con referencia al item del archivo, variante, posición validada o restablecimiento explícito y timestamp propio. MUST incluir títulos filtrados y no perder decimales textuales, resets ni posiciones incompatibles conservadas. MUST conservar todos los datos portables v9. MUST aceptar v1–v9 bajo sus parsers/reglas históricas sin dar autoridad a campos de progreso añadidos a esas versiones; ausencia o lista vacía MUST NOT borrar progreso local. MUST rechazar JSON, versión o envoltorio inválido antes de escribir; registros inválidos MUST reportarse y aislarse sin afectar otros válidos.
+El formato histórico v10 y la exportación vigente v14 MUST incluir la sección de progreso aun vacía, con referencia al item del archivo, variante, posición validada o restablecimiento explícito y timestamp propio. MUST incluir títulos filtrados y no perder decimales textuales, resets ni posiciones incompatibles conservadas. MUST conservar todos los datos portables v9. MUST aceptar v1–v9 bajo sus parsers/reglas históricas sin dar autoridad a campos de progreso añadidos a esas versiones; ausencia o lista vacía MUST NOT borrar progreso local. MUST rechazar JSON, versión o envoltorio inválido antes de escribir; registros inválidos MUST reportarse y aislarse sin afectar otros válidos.
 
 #### Scenario: Bloque vacío obligatorio
-- **WHEN** se exporta sin datos granulares o se intenta importar v11 sin el bloque obligatorio
-- **THEN** se exporta el bloque vacío o se rechaza el archivo inválido antes de escribir, respectivamente
+- **WHEN** se exporta v14 sin datos granulares o se intenta importar un v11 histórico sin su bloque granular obligatorio
+- **THEN** se exporta el bloque granular vacío o se rechaza el archivo histórico inválido antes de escribir, respectivamente
 
 #### Scenario: Round trip offline completo
 - **WHEN** se exportan manuales, títulos multirreferenciados, decimales y resets y se restaura sin conexión
@@ -1055,18 +1055,18 @@ El sistema MUST aislar cada unidad de progreso inválida o fallida, mantener la 
 - **THEN** se reconoce igualdad semántica sin duplicar datos ni aplicar otra vez una modificación personal
 
 ### Requirement: Backup v11 portable sin evidencia reconstruida
-La exportación vigente MUST declarar v13 y conservar el contrato portable v10 y los grupos, unidades, referencias, descriptor mínimo, retiro y decisiones explícitas con fecha opcional y reloj. MUST incorporar la variante editorial episódica de v12 y la variante de capítulos de v13. Los descriptores entrantes MUST NOT acreditar una guía por sí solos. El bloque granular MUST existir incluso vacío en v11, v12 y v13. El sistema MUST NOT exportar un formato histórico como vigente ni omitir unidades o decisiones persistidas. MUST excluir binarios, credenciales, evidencia de caché y preferencias de navegación. Los parsers v1–v12 MUST preservar su interpretación histórica. Los parsers v1–v10 MUST NOT dar autoridad a campos granulares añadidos artificialmente. Un v11, v12 o v13 sin bloque granular obligatorio es un envoltorio inválido. Una versión no admitida MUST rechazarse antes de escribir.
+La exportación vigente MUST declarar v14 como único formato vigente y conservar el contrato portable v10 y los grupos, unidades, referencias, descriptor mínimo, retiro y decisiones explícitas con fecha opcional y reloj. MUST incorporar la variante editorial episódica de v12 y la variante de capítulos de v13. Los descriptores entrantes MUST NOT acreditar una guía por sí solos. El bloque granular MUST existir incluso vacío en v11, v12, v13 y v14. El sistema MUST NOT exportar un formato histórico como vigente ni omitir unidades o decisiones persistidas. MUST excluir binarios, credenciales, evidencia de caché y preferencias de navegación. Los parsers v1–v13 MUST preservar su interpretación histórica. Los parsers v1–v10 MUST NOT dar autoridad a campos granulares añadidos artificialmente. Un v11, v12, v13 o v14 sin bloque granular obligatorio es un envoltorio inválido. Una versión no admitida MUST rechazarse antes de escribir.
 
 #### Scenario: Ausencia histórica
 - **WHEN** se restaura v10 o anterior sobre una base con unidades y decisiones, con o sin campos granulares artificiales
 - **THEN** no se crean ni borran unidades o decisiones y posición manual sigue su contrato histórico
 
 #### Scenario: Bloque vacío obligatorio
-- **WHEN** se exporta sin datos granulares o se intenta importar v11, v12 o v13 sin el bloque obligatorio
-- **THEN** se exporta el bloque vacío en v13 o se rechaza el archivo inválido antes de escribir, respectivamente
+- **WHEN** se exporta sin datos granulares o se intenta importar v11, v12, v13 o v14 sin el bloque obligatorio
+- **THEN** se exporta el bloque vacío en v14 o se rechaza el archivo inválido antes de escribir, respectivamente
 
 #### Scenario: Round trip
-- **WHEN** se exporta v13 y se importa sobre bases TEST vacía y poblada
+- **WHEN** se exporta v14 y se importa sobre bases TEST vacía y poblada
 - **THEN** se preservan los datos portables, incluidos desmarcados, y los resultados de reimportación son semánticamente idempotentes
 
 #### Scenario: Importación de v11 histórico
@@ -1080,7 +1080,7 @@ La exportación vigente MUST declarar v13 y conservar el contrato portable v10 y
 
 #### Scenario: Conservación de otras unidades históricas
 - **WHEN** una unidad restaurable conforme al contrato v11 queda fuera de la conversión inequívoca
-- **THEN** v13 MUST conservarla en la rama histórica con coordenada, UUID, propietario efectivo, grupo, rótulo, referencias, retiro, decisiones, fechas y relojes conforme a las reglas de merge
+- **THEN** la exportación v14 MUST conservarla en la rama histórica con coordenada, UUID, propietario efectivo, grupo, rótulo, referencias, retiro, decisiones, fechas y relojes conforme a las reglas de merge
 - **AND** MUST conservar la rama al reimportarla sin activar la unidad como episodio de la guía
 
 ### Requirement: Restauración granular por mapas efectivos
@@ -1134,3 +1134,23 @@ Backup v13 MUST transportar el vínculo de obra, UUID de agrupación, referencia
 #### Scenario: Referencia de publicación contradictoria
 - **WHEN** un capítulo del respaldo declara un miembro de otra obra o un miembro disputa dos UUID locales incompatibles
 - **THEN** se informa el conflicto, se aíslan sus dependencias y se conservan las decisiones locales sin reasignarlas
+
+### Requirement: Portabilidad de la fecha de finalización
+El respaldo v14 MUST incluir el bloque de decisiones de finalización incluso cuando está vacío. Un v14 sin ese bloque MUST rechazarse antes de escribir. El respaldo vigente MUST conservar fechas de finalización y retiros explícitos asociados a la identidad portátil de la obra. Los respaldos v1–v13 MUST seguir siendo importables bajo sus contratos históricos y MUST ignorar campos de finalización añadidos artificialmente. La ausencia del dato MUST tratarse como falta de información. La restauración MUST respetar la resolución habitual de identidad y estado, conservar decisiones locales distintas y comunicar conflictos sin decidir por relojes. MUST ignorar con aviso los registros inválidos, duplicados o sin obra restaurable. Una fecha solo MUST aplicarse a una obra cuyo estado resultante sea Completado.
+
+#### Scenario: Restauración compatible
+- **WHEN** se importa un respaldo antiguo que conserva una obra Completada o uno vigente que contiene una fecha válida para una obra Completada sin decisión local
+- **THEN** el primero no altera una decisión de fecha vigente y el segundo restaura la fecha en la obra resuelta.
+
+#### Scenario: El respaldo discrepa de una eliminación local
+- **WHEN** el respaldo trae una fecha y la obra local conserva un retiro explícito
+- **THEN** se mantiene el retiro y se informa el conflicto. Reimportar una decisión idéntica no produce escrituras adicionales.
+
+#### Scenario: Bloque de decisiones obligatorio
+- **WHEN** se exporta una biblioteca sin decisiones de finalización o se intenta restaurar un v14 sin el bloque de decisiones
+- **THEN** el respaldo exportado incluye el bloque vacío o la importación rechaza el envoltorio antes de escribir, respectivamente.
+
+#### Scenario: Fallo de restauración de una decisión
+- **WHEN** falla la escritura de una decisión de finalización y la transacción puede continuar
+- **THEN** se revierte esa escritura, se informa el fallo y se conservan las demás decisiones confirmadas.
+- **AND** si falla la transacción o su confirmación se revierte la importación completa.
