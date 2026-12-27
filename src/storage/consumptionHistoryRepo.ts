@@ -13,6 +13,8 @@ type RecordKind = "completion" | "episode" | "chapter" | "special";
 type HistoryScope = { kind: "dated"; period: ConsumptionPeriod } | { kind: "undated" };
 export type HistoryCursor = Readonly<{ day: string | null; kind: RecordKind; id: string }>;
 export type HistoryQuery = Readonly<{ scope: HistoryScope; filters?: ConsumptionFilters; limit?: number }>;
+export type HistoryAnchor = Readonly<{ keys: readonly string[]; ordinal: number }>;
+const historyOrder = "h.day DESC, h.kind, h.id";
 
 const categorySql = `CASE
   WHEN s.content_family IN ('anime', 'manga', 'manhwa', 'manhua') THEN s.content_family
@@ -92,9 +94,10 @@ async function conditions(db: ReadDb, filters: ConsumptionFilters, period?: Cons
 }
 
 type HistoryRow = HistoryCursor & { itemId: string; title: string; category: ConsumptionCategory;
-  retired: number; coordinate: string | null; label: string | null; providers: string };
+  retired: number; coordinate: string | null; label: string | null; providers: string;
+  ordinal: number | null; targetOrdinal: number | null };
 
-export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery, cursor?: HistoryCursor) {
+export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery, cursor?: HistoryCursor, anchor?: HistoryAnchor) {
   const dated = query.scope.kind === "dated";
   const { sql, params } = await conditions(db, query.filters ?? {}, query.scope.kind === "dated" ? query.scope.period : undefined);
   const limit = query.limit ?? 40;
@@ -110,17 +113,32 @@ export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery,
       params.push(cursor.day, cursor.day, cursor.kind, cursor.id);
     }
   }
-  const rows = await db.getAllAsync<HistoryRow>(`${projection}, page AS (
-    SELECT h.* FROM history h WHERE ${sql.join(" AND ")}
-    ORDER BY h.day DESC, h.kind, h.id LIMIT ?
-  )
+  const where = sql.join(" AND ");
+  const window = anchor ? `ranked AS (
+    SELECT h.*, ROW_NUMBER() OVER (ORDER BY ${historyOrder}) - 1 AS ordinal
+    FROM history h WHERE ${where}
+  ), target AS (
+    SELECT COALESCE(
+      (SELECT r.ordinal FROM json_each(?) keys JOIN ranked r ON r.kind || '-' || r.id = keys.value
+        ORDER BY keys.key LIMIT 1),
+      MIN(?, COALESCE((SELECT MAX(ordinal) FROM ranked), 0))
+    ) AS ordinal
+  ), page AS (
+    SELECT r.*, t.ordinal AS targetOrdinal FROM ranked r CROSS JOIN target t
+    WHERE r.ordinal >= MAX(0, t.ordinal - ?) ORDER BY r.ordinal LIMIT ?
+  )` : `page AS (
+    SELECT h.*, NULL AS ordinal, NULL AS targetOrdinal FROM history h WHERE ${where}
+    ORDER BY ${historyOrder} LIMIT ?
+  )`;
+  if (anchor) params.push(JSON.stringify(anchor.keys), anchor.ordinal, Math.floor(take / 2));
+  const rows = await db.getAllAsync<HistoryRow>(`${projection}, ${window}
   SELECT h.*, (SELECT json_group_array(provider) FROM (
     SELECT DISTINCT r.provider FROM granular_unit_references r
     WHERE h.kind <> 'completion' AND ${referenceMatch} ORDER BY r.provider
   )) AS providers FROM page h
-  ORDER BY h.day DESC, h.kind, h.id;`, ...params, take + 1);
+  ORDER BY ${historyOrder};`, ...params, take + 1);
   const records = rows.slice(0, take).map(row => {
-    const { providers, coordinate, retired, ...record } = row;
+    const { providers, coordinate, retired, ordinal, targetOrdinal, ...record } = row;
     const descriptor: unknown = coordinate === null ? null : JSON.parse(coordinate);
     const position = isEditorialChapter(descriptor) ? parseEditorialChapter(descriptor) :
       metadataObject(descriptor) && descriptor.kind === "episode" ?
@@ -130,7 +148,10 @@ export async function readConsumptionPageWithDb(db: ReadDb, query: HistoryQuery,
       sources: row.kind === "completion" ? ["completion"] : sources.length ? sources : ["manual"] };
   });
   const last = records.at(-1);
-  return { records, next: rows.length > take && last ? { day: last.day, kind: last.kind, id: last.id } : undefined };
+  const target = rows.find(row => row.ordinal !== null && row.ordinal === row.targetOrdinal);
+  return { records, offset: rows[0]?.ordinal ?? 0,
+    anchorKey: target ? `${target.kind}-${target.id}` : undefined,
+    next: rows.length > take && last ? { day: last.day, kind: last.kind, id: last.id } : undefined };
 }
 
 export async function readConsumptionStatsWithDb(db: ReadDb, period: ConsumptionPeriod, filters: ConsumptionFilters = {}) {

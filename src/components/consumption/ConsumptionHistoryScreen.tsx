@@ -20,7 +20,7 @@ type Stats = Awaited<ReturnType<Service["stats"]>>;
 type Record = Page["records"][number];
 type Work = Awaited<ReturnType<Service["works"]>>[number];
 type Row = { key: string; day: string } | { key: string; record: Record };
-type ReturnAnchor = { scopeKey: string; keys: string[]; index: number };
+type ReturnAnchor = { scopeKey: string; loadedKey: string; keys: string[]; ordinal: number };
 const recordKey = (record: Record) => `${record.kind}-${record.id}`;
 
 const categories = {
@@ -53,7 +53,7 @@ function HistoryEntry({ record, onOpen }: { record: Record; onOpen: () => void }
   const { theme } = useAppTheme();
   const label = recordLabel(record);
   const details = [...record.sources.map(source => sources[source] ?? source), ...(record.retired ? ["Unidad retirada"] : [])].join(" · ");
-  return <Pressable testID={recordKey(record)} accessibilityRole="button" accessibilityLabel={`Abrir ${record.title}, ${label}, ${details}`}
+  return <Pressable testID={recordKey(record)} focusable accessibilityRole="button" accessibilityLabel={`Abrir ${record.title}, ${label}, ${details}`}
     onPress={onOpen} style={({ pressed }) => ({
       minHeight: 44, borderRadius: radius.card, padding: space.md, gap: space.xs,
       backgroundColor: theme.global.surface, borderWidth: 1, borderColor: theme.global.border,
@@ -197,7 +197,7 @@ export function ConsumptionHistoryScreen() {
     let active = true;
     pendingPage.current = null;
     const anchor = returnAnchor.current;
-    const history = () => anchor?.scopeKey === scopeKey ? service.restorePages(query, anchor.keys.length) : service.page(query);
+    const history = () => anchor?.scopeKey === scopeKey ? service.restorePage(query, anchor) : service.page(query);
     const read = tab === "history" ? history().then(value => {
       if (active && activeKey.current === key) {
         loadedKey.current = key;
@@ -225,7 +225,7 @@ export function ConsumptionHistoryScreen() {
     try {
       const next = await service.page(query, current.next);
       if (pendingPage.current === request && activeKey.current === key) {
-        setPage({ key, records: [...current.records, ...next.records], next: next.next });
+        setPage({ ...current, records: [...current.records, ...next.records], next: next.next });
         setErrorKey(undefined);
       }
     } catch {
@@ -250,13 +250,8 @@ export function ConsumptionHistoryScreen() {
     if (!focused || !current || anchor?.scopeKey !== scopeKey) return;
     returnAnchor.current = null;
     if (!rows.length) return;
-    const indexes = new Map(rows.map((row, index) => [row.key, index]));
-    let index = indexes.get(anchor.keys[anchor.index]);
-    // If the record left the filter, use the closest surviving row from that page context.
-    for (let distance = 1; index === undefined && distance < anchor.keys.length; distance++) {
-      index = indexes.get(anchor.keys[anchor.index + distance]) ?? indexes.get(anchor.keys[anchor.index - distance]);
-    }
-    const target = index ?? 0;
+    const restoredKey = anchor.loadedKey === current.key ? anchor.keys[0] : current.anchorKey;
+    const target = Math.max(0, rows.findIndex(row => row.key === restoredKey));
     scrollRetries.current = 4;
     function restorePosition(attempts: number) {
       if (Platform.OS === "web") {
@@ -284,8 +279,19 @@ export function ConsumptionHistoryScreen() {
   }, [focused, current, scopeKey, rows]);
 
   function openRecord(record: Record) {
-    const keys = current?.records.map(recordKey) ?? [];
-    returnAnchor.current = { scopeKey, keys, index: keys.indexOf(recordKey(record)) };
+    const id = recordKey(record);
+    if (current) {
+      const index = current.records.findIndex(row => recordKey(row) === id);
+      const keys = [id];
+      // Prefer the following row on a tie if the original record leaves the query.
+      for (let distance = 1; distance <= 5; distance++) {
+        const following = current.records[index + distance];
+        const preceding = current.records[index - distance];
+        if (following) keys.push(recordKey(following));
+        if (preceding) keys.push(recordKey(preceding));
+      }
+      returnAnchor.current = { scopeKey, loadedKey: current.key, keys, ordinal: current.offset + index };
+    }
     router.push({ pathname: "/title/[id]", params: { id: record.itemId, history: "1" } });
   }
   const statsValue = stats?.key === key ? stats.value : undefined;
@@ -352,6 +358,12 @@ export function ConsumptionHistoryScreen() {
               onPress={() => setMonth(value => shiftCalendarMonth(value, step))} />
           </View>}
         </View>}
+        {tab === "history" && !!current?.offset && <OrganizationButton label="Ir al inicio del historial" icon="arrow-up-outline"
+          onPress={() => {
+            returnAnchor.current = null;
+            list.current?.scrollToOffset({ offset: 0, animated: false });
+            setRetry(value => value + 1);
+          }} />}
         {tab === "stats" && statsValue && <Statistics stats={statsValue} all={range === "all"} />}
       </View>}
       renderItem={({ item }) => "day" in item ?

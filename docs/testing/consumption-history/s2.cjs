@@ -46,15 +46,17 @@ const database = require("../../../src/storage/db.ts");
 
     const planned = await readCompletionWithDb(f.db, "kitsu");
     await editSavedTitleCompletion("kitsu", { expected: planned, status: "done" });
-    const newDated = await service.restorePages({ scope, limit: 1 }, 2);
+    const newDated = await service.restorePage({ scope, limit: 1 }, { keys: ["completion-kitsu", "completion-tmdb"], ordinal: 0 });
     assert.deepEqual(newDated.records.map(row => row.itemId), ["tmdb"]);
+    assert.equal(newDated.anchorKey, "completion-tmdb");
     const undated = { kind: "undated" };
     assert.equal((await service.page({ scope: undated })).records[0].itemId, "kitsu");
 
     const completed = await readCompletionWithDb(f.db, "kitsu");
     await editSavedTitleCompletion("kitsu", { expected: completed, status: "done", completedOn: "2024-12-31" });
-    const restored = await service.restorePages({ scope, limit: 1 }, 2);
-    assert.deepEqual(restored.records.map(row => row.itemId), ["tmdb", "kitsu"]);
+    const restored = await service.restorePage({ scope, limit: 1 }, { keys: ["completion-kitsu", "completion-tmdb"], ordinal: 0 });
+    assert.deepEqual(restored.records.map(row => row.itemId), ["kitsu"]);
+    assert.equal(restored.offset, 1);
     assert.equal(restored.next, undefined);
     console.log("PASS S2-R01: actualización de estado sin pisar datos y reconstrucción con cursores nuevos.");
   } finally {

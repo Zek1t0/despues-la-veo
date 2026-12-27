@@ -11,6 +11,6 @@
 
 ## 3. Aceptación, rendimiento y regresiones relevantes
 
-- [ ] 3.1 Revisar la experiencia offline en Web y Android con datos deterministas, teclado o lector, tema y fuente ampliada. Confirmar retorno entre Actividad, Historial y ficha, protección sensible y ausencia de consultas a proveedores.
-- [ ] 3.2 Medir consultas de primera página, página siguiente y agregados con inventarios representativos, incluido un corpus granular de 5.000 unidades. Registrar plan y latencias, comprobar lecturas acotadas y añadir un índice solo si la evidencia lo justifica.
-- [ ] 3.3 Ejecutar `npx tsc --noEmit`, OpenSpec estricto y las regresiones afectadas de migración, backup, cambios de estado, seguimiento granular y navegación. Reutilizar la evidencia de los puntos anteriores. Documentar la reversión y confirmar que se mantienen gates y pendientes de distribución pública.
+- [x] 3.1 Revisar la experiencia offline en Web con datos deterministas, teclado, tema y ampliación. Confirmar retorno entre Actividad, Historial y ficha, protección sensible y ausencia de consultas a proveedores. Cierre de desarrollo autorizado con la evidencia Web de S2 y S3. La aceptación física de Android sigue pendiente antes de la distribución pública.
+- [x] 3.2 Medir consultas de primera página, página siguiente y agregados con inventarios representativos, incluido un corpus granular de 5.000 unidades. Registrar plan y latencias, comprobar lecturas acotadas y añadir un índice solo si la evidencia lo justifica.
+- [x] 3.3 Ejecutar `npx tsc --noEmit`, OpenSpec estricto y las regresiones afectadas de migración, backup, cambios de estado, seguimiento granular y navegación. Reutilizar la evidencia de los puntos anteriores. Documentar la reversión y confirmar que se mantienen gates y pendientes de distribución pública.

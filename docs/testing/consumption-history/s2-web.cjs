@@ -52,6 +52,34 @@ let ws;
  }
  await viewport(960,1000);
  await startView("oscuro");
+ if (process.env.CONSUMPTION_S3 === "1") {
+   await click("Totalidad");
+   const film = "Abrir Horizonte de cristal, Obra finalizada, Fecha personal";
+   const visible = label => wait(()=>evaluate(`(()=>{const el=[...document.querySelectorAll('[aria-label]')].find(node=>node.getAttribute('aria-label')===${JSON.stringify(label)});const rect=el?.getBoundingClientRect();return !!rect&&rect.top>=-1&&rect.bottom<=innerHeight+1})()`),"visible: "+label);
+   await click(film); await has("Finalización:"); await click("Volver");
+   await visible(film);
+   await cdp("Network.emulateNetworkConditions",{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+   await evaluate("document.body.style.zoom='1.25'");
+   await evaluate(`document.querySelector('[aria-label="${film}"]').focus()`);
+   await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+   await cdp("Input.dispatchKeyEvent",{type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+   await wait(()=>evaluate("document.activeElement?.getAttribute('aria-label')?.startsWith('Abrir Estación lunar')"),"foco siguiente con Tab");
+   await click(film);
+   await click("Editar fecha de finalización"); await click("Fecha manual");
+   await fill("Fecha manual (AAAA-MM-DD)","2024-02-29"); await click("Guardar fecha"); await has("29/02/2024");
+   await click("Volver"); await visible(film);
+   await has("Ir al inicio del historial"); // The film now lies after the initial 30 rows.
+   await click(film); await click("Editar fecha de finalización"); await click("Quitar fecha");
+   await wait(async()=>!(await body()).includes("29/02/2024"),"retiro confirmado");
+   await click("Volver");
+   await visible("Abrir Estación lunar, Episodio 34, Tu lista");
+   assert.ok(!(await body()).includes("Horizonte de cristal"));
+   await click("Ir al inicio del historial"); await has("Jardín nocturno");
+   await click("Volver"); await has("Actividad");
+   assert.deepEqual(providerRequests,[]);
+   console.log("PASS Chrome TEST S3: offline, teclado, ampliación, reubicación fuera de página y vecino tras retirar.");
+   return;
+ }
  if (process.env.CONSUMPTION_R01 === "1") {
    await click("Volver"); await click("Biblioteca");
    if (await evaluate("!!document.querySelector('[aria-label=\"Mostrar Biblioteca en detalle\"]')")) {
