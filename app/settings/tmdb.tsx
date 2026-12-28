@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import { useAppTheme } from "../../src/theme/AppThemeProvider";
+import { androidPublicRelease } from "../../src/core/androidPublicRelease";
 import { useTmdbCredential } from "../../src/providers/tmdb/credential/TmdbCredentialProvider";
 import { tmdbCredentialService } from "../../src/providers/tmdb/credential/tmdbCredentialRuntime";
 import {
@@ -85,6 +86,11 @@ async function confirmCredentialRemoval(): Promise<boolean> {
 }
 
 export default function TmdbSettingsScreen() {
+  if (androidPublicRelease) return <Text>La consulta a TMDB no está disponible en esta edición.</Text>;
+  return <TmdbCredentialSettings />;
+}
+
+function TmdbCredentialSettings() {
   const { theme } = useAppTheme();
   const { snapshot, retryInitialization } = useTmdbCredential();
   const [candidate, setCandidate] = useState("");

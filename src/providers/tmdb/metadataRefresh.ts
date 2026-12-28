@@ -8,6 +8,7 @@ import type { EnrichedMetadataValues, MetadataDiagnostic } from "../../core/enri
 import { mapTmdbMovieDetails, mapTmdbTvDetails } from "./tmdbMappers";
 import type { TmdbMovieDetails, TmdbTvDetails } from "./tmdbTypes";
 import { TMDB_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
+import { androidPublicRelease } from "../../core/androidPublicRelease";
 export function createTmdbRefreshCapability(options: {
     available(): boolean;
     generation(): number;
@@ -15,6 +16,8 @@ export function createTmdbRefreshCapability(options: {
 }): ProviderMetadataRefreshCapability {
     return { fields: ["canonicalTitle", "startDate", "synopsis", "genres", "totalLengthMinutes", "posterImages", "publicRating"], scope: () => String(options.generation()),
         eligibility(item) { try {
+            if (androidPublicRelease)
+                return { enabled: false, reason: "La consulta a TMDB no está disponible en esta edición." };
             const ref = refreshReference(item)!;
             if (!providerReferencesEqual(ref, createTmdbProviderReference(ref.resourceNamespace as "movie" | "tv", ref.externalId)))
                 throw Error();
@@ -24,6 +27,8 @@ export function createTmdbRefreshCapability(options: {
             return { enabled: false, reason: "Referencia TMDB inválida." };
         } },
         async load(item, signal) {
+            if (androidPublicRelease)
+                throw Object.assign(Error(), { code: "unavailable" });
             const ref = refreshReference(item)!;
             const raw = await options.load(ref.resourceNamespace as "movie" | "tv", ref.externalId, signal);
             if (!raw || typeof raw !== "object" || Array.isArray(raw))

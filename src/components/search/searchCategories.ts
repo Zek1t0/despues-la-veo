@@ -4,6 +4,7 @@ import { mangaUpdatesAvailability } from "../../providers/mangaupdates/availabil
 import { canonicalSeriesId } from "../../providers/mangaupdates/identity";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { assertKitsuReference } from "../../providers/kitsu/identity";
+import { androidPublicRelease } from "../../core/androidPublicRelease";
 
 export type SearchCategoryId = "movie" | "tv" | "manga" | "manhwa" | "manhua" | "anime";
 export type SearchSource = "tmdb" | "mangaupdates" | "kitsu";
@@ -25,6 +26,7 @@ export const SEARCH_CATEGORIES: readonly SearchCategory[] = Object.freeze([
 ]);
 
 export function productionSearchCategories(platform: string): readonly SearchCategory[] {
+  if (androidPublicRelease) return [];
   if (platform !== "web" && platform !== "android" && platform !== "ios") return [];
   return SEARCH_CATEGORIES.filter(category => {
     switch (category.source) {

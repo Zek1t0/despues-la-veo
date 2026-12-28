@@ -1,4 +1,5 @@
 import { httpRetryAfter } from "../httpRetryAfter";
+import { androidPublicRelease } from "../../core/androidPublicRelease";
 import { TmdbError } from "./tmdbErrors";
 
 export const TMDB_BASE_URL = "https://api.themoviedb.org/3";
@@ -37,6 +38,7 @@ export async function tmdbRequestWithToken<T>(
   path: string,
   options: TmdbRequestOptions<T> = {},
 ): Promise<T> {
+  if (androidPublicRelease) throw new TmdbError("public-use-pending");
   if (token.length === 0) throw new TmdbError("credential-invalid");
 
   const url = new URL(`${TMDB_BASE_URL}${path}`);

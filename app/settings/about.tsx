@@ -4,6 +4,7 @@ import { Stack } from "expo-router";
 
 import { useAppTheme } from "../../src/theme/AppThemeProvider";
 import { MANGAUPDATES_ATTRIBUTION } from "../../src/providers/mangaupdates/attribution";
+import { androidPublicRelease } from "../../src/core/androidPublicRelease";
 
 const TMDB_URL = "https://www.themoviedb.org";
 const JUSTWATCH_URL = "https://www.justwatch.com/";
@@ -56,7 +57,7 @@ export default function AboutScreen() {
             Después la veo
           </Text>
           <Text style={{ color: theme.global.textSecondary, lineHeight: 21 }}>
-            Una aplicación local-first para encontrar películas y series y organizar tu biblioteca personal.
+            Una biblioteca personal para películas, series, anime y manga.
           </Text>
         </View>
 
@@ -72,14 +73,14 @@ export default function AboutScreen() {
           }}
         >
           <Text style={{ color: theme.global.textPrimary, fontSize: 20, fontWeight: "900" }}>Créditos</Text>
-          <View style={{ alignSelf: "center", maxWidth: 120, width: "100%" }}>
+          {!androidPublicRelease && <View style={{ alignSelf: "center", maxWidth: 120, width: "100%" }}>
             <Image
               accessible={false}
               resizeMode="contain"
               source={require("../../assets/tmdb-primary-full-blue.png")}
               style={{ aspectRatio: 185.04 / 133.4, width: "100%" }}
             />
-          </View>
+          </View>}
           <Text style={{ color: theme.global.textSecondary, lineHeight: 21 }}>
             Los datos remotos de películas y series son provistos por TMDB, un servicio externo.
           </Text>
@@ -152,6 +153,24 @@ export default function AboutScreen() {
             style={{ minHeight: 44, justifyContent: "center" }}>
             <Text style={{ color: theme.global.textPrimary }}>Visitar MangaUpdates</Text>
           </Pressable>
+        </View>
+        <View style={{ gap: 8 }}>
+          <Text style={{ color: theme.global.textPrimary, fontWeight: "800" }}>Privacidad y ayuda</Text>
+          {[
+            { label: "Privacidad", document: "privacy" },
+            { label: "Licencias y créditos", document: "licenses" },
+            { label: "Soporte", document: "support" },
+            { label: "Copias y recuperación", document: "recovery" },
+          ].map(({ label, document }) => (
+            <Pressable key={document} accessibilityRole="link"
+              onPress={() => void openExternalLink(
+                `https://github.com/Zek1t0/despues-la-veo/blob/v1.0.0/docs/${document}.md`,
+                `No pudimos abrir ${label.toLowerCase()}.`
+              )}
+              style={{ minHeight: 44, justifyContent: "center" }}>
+              <Text style={{ color: theme.global.textPrimary }}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
       </ScrollView>
     </>

@@ -13,7 +13,7 @@ export function createMangaUpdatesRefreshCapability(platform: () => string, load
             assertMangaUpdatesReference(refreshReference(item)!);
             if (item.medium !== "comic" || !selectedType(item.contentFamily))
                 throw Error();
-            return mangaUpdatesAvailability(platform()).productionEnabled ? { enabled: true } : { enabled: false, reason: "MangaUpdates solo está habilitado en Android." };
+            return mangaUpdatesAvailability(platform()).productionEnabled ? { enabled: true } : { enabled: false, reason: "La consulta a MangaUpdates no está disponible en esta edición o plataforma." };
         }
         catch {
             return { enabled: false, reason: "Referencia o tipo MangaUpdates incompatible." };

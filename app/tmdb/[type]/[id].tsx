@@ -53,6 +53,7 @@ import {
 import { getByProviderReference, saveProviderTitle } from "../../../src/storage/savedTitlesRepo";
 import { createTmdbProviderReference } from "../../../src/core/tmdbSavedTitle";
 import { useAppTheme } from "../../../src/theme/AppThemeProvider";
+import { androidPublicRelease } from "../../../src/core/androidPublicRelease";
 import { useTmdbCredential } from "../../../src/providers/tmdb/credential/TmdbCredentialProvider";
 import {
   presentTmdbRemoteError,
@@ -119,6 +120,11 @@ function uniqByName(arr: { provider_name: string }[]) {
 }
 
 export default function TmdbDetailScreen() {
+  if (androidPublicRelease) return <Text>La consulta a TMDB no está disponible en esta edición.</Text>;
+  return <TmdbDetailWithCredential />;
+}
+
+function TmdbDetailWithCredential() {
   const params = useLocalSearchParams<{ type: "movie" | "tv"; id: string; recommendationId?: string }>();
   const credential = useTmdbCredential();
   return <TmdbDetail {...params} {...credential} />;

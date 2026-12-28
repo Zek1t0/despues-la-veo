@@ -1,4 +1,6 @@
 import { readGranularBackupV13 } from "./granularBackup";
+import { androidPublicRelease } from "../core/androidPublicRelease";
+import { withoutProviderArtwork } from "../core/withoutProviderArtwork";
 import type { GranularBackupV13 } from "../core/libraryBackupV13";
 import type { BackupCompletionDecision } from "../core/libraryBackupV14";
 import { listPersonalProgressWithDb } from "./personalProgressRepo";
@@ -42,7 +44,8 @@ export async function getLibraryBackupExportDataWithDb(
   db: LibraryBackupExportDatabase,
   appearanceAvailability: AppearanceBackupAvailability
 ): Promise<LibraryBackupExportData> {
-  const currentItems = await listSavedTitlesWithReferencesWithDb(db);
+  const savedItems = await listSavedTitlesWithReferencesWithDb(db);
+  const currentItems = androidPublicRelease ? savedItems.map(withoutProviderArtwork) : savedItems;
   const items = await Promise.all(currentItems.map(async (item) => {
     const legacyIdentities = await db.getAllAsync<{ legacy_external_id: string }>(
       `SELECT legacy_external_id FROM legacy_saved_title_identities

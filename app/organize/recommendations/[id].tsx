@@ -1,5 +1,5 @@
 import React,{useState} from "react";
-import {View} from "react-native";
+import {Platform,View} from "react-native";
 import {useLocalSearchParams,useRouter} from "expo-router";
 import {OrganizationPage,OrganizationButton,OrganizationCard,OrganizationText,OrganizationInput,OrganizationError} from "../../../src/components/organization/OrganizationUI";
 import {RecommendationForm} from "../../../src/components/organization/RecommendationForm";
@@ -13,9 +13,11 @@ import {mediaClassificationLabel} from "../../../src/core/presentationLabels";
 import {savedMediaPresentation} from "../../../src/core/mediaPresentation";
 import {MediaPoster} from "../../../src/components/browsing/MediaPoster";
 import {space,radius} from "../../../src/theme/presentation";
+import {productionSearchCategories} from "../../../src/components/search/searchCategories";
 export default function RecommendationScreen(){
   const {id}=useLocalSearchParams<{id:string}>(),router=useRouter();const {snapshot,error,busy,refresh,run}=useRecommendationInbox();
   const [editing,setEditing]=useState(false),[searching,setSearching]=useState(false),[query,setQuery]=useState<string|null>(null),[original,setOriginal]=useState(false);
+  const hasCatalogs=productionSearchCategories(Platform.OS).length>0;
   const entry=snapshot?.recommendations.find(v=>v.id===id);
   const visible=snapshot?.items.filter(v=>savedContentVisible(v,snapshot.preferences.value.hideSensitive)).map(v=>presentSavedTitle(v,snapshot.preferences.value.languages))??[];
   const candidates=entry&&searching?localRecommendationCandidates(entry,visible,query??entry.name??""):[];
@@ -29,7 +31,8 @@ export default function RecommendationScreen(){
         {!!entry.linkedItemId&&<OrganizationText muted>{linked?`En Biblioteca: ${linked.title}`:"Vinculada a Biblioteca · contenido oculto por tu preferencia"}</OrganizationText>}
         <View style={{flexDirection:"row",flexWrap:"wrap",gap:space.sm}}>
           {entry.status==="pending"&&<><OrganizationButton label="Buscar en mi biblioteca" variant="primary" icon="search-outline" disabled={busy} onPress={()=>setSearching(true)}/>
-            <OrganizationButton label="Buscar en catálogo" disabled={busy} onPress={()=>router.push({pathname:"/organize/recommendations/catalog",params:{recommendationId:entry.id}})}/></>}
+            {hasCatalogs?<OrganizationButton label="Buscar en catálogo" disabled={busy} onPress={()=>router.push({pathname:"/organize/recommendations/catalog",params:{recommendationId:entry.id}})}/>:
+              <OrganizationButton label="Crear título manual" disabled={busy} onPress={()=>router.push({pathname:"/manual-entry",params:{recommendationId:entry.id}})}/>}</>}
           {linked&&<OrganizationButton label="Abrir título vinculado" variant="primary" onPress={()=>router.push({pathname:"/title/[id]",params:{id:linked.id}})}/>}
           <OrganizationButton label="Editar" icon="create-outline" disabled={busy} onPress={()=>setEditing(v=>!v)}/>
         </View>
@@ -52,8 +55,8 @@ export default function RecommendationScreen(){
             <View style={{flex:1,minWidth:0}}><OrganizationText heading>{item.title}{item.year?` (${item.year})`:""}</OrganizationText><OrganizationText muted>{mediaClassificationLabel(item)}</OrganizationText></View></View>
           <OrganizationButton label="Vincular" accessibilityLabel={`Vincular con ${item.title}`} disabled={busy} onPress={()=>void run(()=>linkRecommendation(id,item.id))}/>
         </View>)}
-        {!candidates.length&&<OrganizationText>No hay coincidencias visibles. Podés cambiar el nombre, buscar en catálogo o crear un título manual.</OrganizationText>}
-        <View style={{flexDirection:"row",flexWrap:"wrap",gap:space.sm}}><OrganizationButton label="Crear título manual" disabled={busy} onPress={()=>router.push({pathname:"/manual-entry",params:{recommendationId:id}})}/><OrganizationButton label="Cerrar coincidencias" variant="quiet" onPress={()=>setSearching(false)}/></View>
+        {!candidates.length&&<OrganizationText>No hay coincidencias visibles. Podés cambiar el nombre{hasCatalogs?", buscar en catálogo":""} o crear un título manual.</OrganizationText>}
+        <View style={{flexDirection:"row",flexWrap:"wrap",gap:space.sm}}>{hasCatalogs&&<OrganizationButton label="Crear título manual" disabled={busy} onPress={()=>router.push({pathname:"/manual-entry",params:{recommendationId:id}})}/>}<OrganizationButton label="Cerrar coincidencias" variant="quiet" onPress={()=>setSearching(false)}/></View>
       </OrganizationCard>}
     </>}
   </OrganizationPage>;

@@ -32,6 +32,7 @@ import { downloadMangaDexInventory } from "../../storage/mangaDexDownload";
 import { posterUrl } from "../../providers/tmdb/tmdbImages";
 import { kitsuAvailability } from "../../providers/kitsu/availability";
 import { admittedImageUrl, providerImagePolicy, KITSU_DEVELOPMENT_IMAGE_HOSTS } from "../../core/mediaImagePresentation";
+import { androidPublicRelease } from "../../core/androidPublicRelease";
 import { downloadKitsuInventory, KitsuInventoryRestartRequired, readKitsuInventory, readKitsuWindow, readKitsuWindowWithDb,
   type DownloadResult } from "../../storage/kitsuInventory";
 import { assertLocalUnitSelectionWithDb, createGranularIntervalConfirmation, hasPendingGranularInterval, prepareGranularInterval, prepareGranularReset, readGranularSource, readHistoricalUnitDates, readHistoricalUnitDatesWithDb, readLocalUnitPage, resolveGranularRangeSelection, saveGranularNavigation, saveGranularSource,
@@ -629,8 +630,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,fixtureM
   const management=[
     ...(!history&&enabled&&resetCount>0?[{label:"Desmarcar todos",destructive:true,disabled:busy||loading||!!choice||!!interval,onPress:prepareReset}]:[]),
     ...(scope?[
-      {label:"Consultar temporadas",disabled:busy||!eligible,onPress:()=>download(true)},
-      {label:"Actualizar temporada",disabled:busy||!eligible,onPress:()=>download(false)},
+      ...(!androidPublicRelease ? [
+        {label:"Consultar temporadas",disabled:busy||!eligible,onPress:()=>download(true)},
+        {label:"Actualizar temporada",disabled:busy||!eligible,onPress:()=>download(false)},
+      ] : []),
       ...(enabled&&!!screen?.guide?.eligible.length?[{label:"Marcar estrenados conocidos",disabled:busy,onPress:preset}]:[]),
     ]:canManageManual?[
       {label:"Agregar unidad",disabled:busy||loading,onPress:()=>startEditor("unit")},
@@ -773,10 +776,10 @@ export function GranularScreen({item,database,fixtureGuide,fixtureKitsu,fixtureM
                 {downloadOutcome?.stop==="error"&&
                   <Button label="Reintentar" disabled={busy} onPress={()=>downloadAnime(
                     downloadOutcome.records!==null&&inventory?.continuation?"continue":downloadOutcome.intent)}/>}
-              </View>:undefined:<View style={wrap}>
+              </View>:undefined:!androidPublicRelease?<View style={wrap}>
                 <Button label="Consultar temporadas" disabled={busy||!eligible} onPress={()=>download(true)}/>
                 <Button label="Actualizar temporada" disabled={busy||!eligible} onPress={()=>download(false)}/>
-              </View>,
+              </View>:undefined,
           }:undefined}
         />
       </View>

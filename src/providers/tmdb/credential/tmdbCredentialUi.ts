@@ -53,6 +53,8 @@ export function presentTmdbRemoteError(error: unknown): TmdbRemoteErrorPresentat
   }
 
   switch (error.kind) {
+    case "public-use-pending":
+      return { title: error.message, message: "La Biblioteca local sigue disponible.", action: null };
     case "credential-not-configured":
       return {
         title: "TMDB no está configurado",
@@ -109,6 +111,8 @@ export function presentTmdbMutationError(error: unknown): TmdbUiError {
   }
 
   switch (error.kind) {
+    case "public-use-pending":
+      return { message: error.message, retryable: false };
     case "credential-invalid":
       return { message: "El token no es válido. Revisalo e intentá nuevamente.", retryable: false };
     case "network":

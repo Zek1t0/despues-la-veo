@@ -1,4 +1,5 @@
 export type TmdbErrorKind =
+  | "public-use-pending"
   | "credential-not-configured"
   | "credential-storage-error"
   | "credential-invalid"
@@ -18,6 +19,7 @@ type TmdbErrorDetails = Readonly<{
 }>;
 
 const SAFE_MESSAGES: Record<TmdbErrorKind, string> = {
+  "public-use-pending": "La consulta a TMDB no está disponible en esta edición.",
   "credential-not-configured": "TMDB no está configurado.",
   "credential-storage-error": "No se pudo acceder al almacenamiento de la credencial TMDB.",
   "credential-invalid": "La credencial TMDB no es válida.",

@@ -46,8 +46,9 @@ function testAttributionAndLink() {
   assert.match(about, /accessibilityLabel="Abrir el sitio oficial de JustWatch"\s*accessibilityRole="link"/);
   // Section 8 adds the explicit MangaUpdates credit without changing the two existing links.
   assert.match(about, /MANGAUPDATES_ATTRIBUTION\.providerUrl/);
-  assert.equal((about.match(/accessibilityRole="link"/g) || []).length, 3);
-  assert.equal((about.match(/minHeight: 44/g) || []).length, 3);
+  const providerCredits = about.slice(0, about.indexOf("Privacidad y ayuda"));
+  assert.equal((providerCredits.match(/accessibilityRole="link"/g) || []).length, 3);
+  assert.equal((providerCredits.match(/minHeight: 44/g) || []).length, 3);
 }
 
 function testApprovedLogo() {
@@ -71,7 +72,11 @@ function testIndependenceAndSecurity() {
   assert.doesNotMatch(about, forbiddenImports);
   assert.doesNotMatch(about, /candidate|Authorization|console\.|useTmdbCredential|token/i);
   assert.equal(about.includes(legacyEnvName), false);
-  assert.doesNotMatch(about, /privacy|terms|analytics|telemetry|copyright|licen[cs]/i);
+  assert.doesNotMatch(about, /terms|analytics|telemetry/i);
+  for (const document of ["privacy", "licenses", "support", "recovery"]) {
+    assert.ok(about.includes(`document: "${document}"`));
+    assert.ok(fs.existsSync(path.join(root, "docs", `${document}.md`)));
+  }
 }
 
 function testSettingsRegression() {

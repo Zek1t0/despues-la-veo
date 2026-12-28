@@ -255,6 +255,24 @@ export function SearchScreen({ categories, resolveCategory, tmdb, initialCategor
     </Pressable>
   );
 
+  if (!categories.length) {
+    return (
+      <View style={{ flex: 1, padding: 16, gap: 12, backgroundColor: theme.global.background }}>
+        <Text accessibilityRole="header" style={{ color: theme.global.textPrimary, fontWeight: "900", fontSize: 20 }}>
+          No hay catálogos en línea disponibles
+        </Text>
+        <Text style={{ color: theme.global.textSecondary }}>
+          Podés agregar un título manualmente y consultarlo sin conexión en tu Biblioteca.
+        </Text>
+        {actionButton("Agregar manualmente", () => recommendationId
+          ? router.push({ pathname: "/manual-entry", params: { recommendationId } })
+          : router.push("/manual-entry"))}
+        {recommendationId && actionButton("Volver a la recomendación",
+          () => router.replace({ pathname: "/organize/recommendations/[id]", params: { id: recommendationId } }))}
+      </View>
+    );
+  }
+
   return (
     <View
       style={{
@@ -337,7 +355,6 @@ export function SearchScreen({ categories, resolveCategory, tmdb, initialCategor
         {actionButton("Volver a la recomendación",()=>router.replace({pathname:"/organize/recommendations/[id]",params:{id:recommendationId}}))}
         {credentialState&&<Text style={{color:theme.global.textSecondary}}>{credentialState.title}. {credentialState.message}</Text>}
         <Text style={{color:theme.global.textSecondary}}>Solo se ofrecen fuentes habilitadas en esta plataforma. Escribí la consulta y pulsá Buscar en catálogo.</Text>
-        {!categories.length && <Text style={{color:theme.global.textSecondary}}>No hay catálogos habilitados en esta plataforma.</Text>}
       </View>}
 
       {visibleLoading && (

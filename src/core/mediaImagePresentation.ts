@@ -1,5 +1,6 @@
 import { metadataImageUrl, NO_METADATA_IMAGE_HOSTS, type MetadataImageHostPolicy } from "./metadataImageUrl";
 import type { MetadataImageVariant } from "./enrichedMediaMetadata";
+import { androidPublicRelease } from "./androidPublicRelease";
 
 // Evidence: docs/testing/enriched-media-metadata/section-3-live-evidence.json.
 // No wildcard or response-derived approval. These are image hosts, not API hosts.
@@ -18,6 +19,7 @@ export type ImageDestinationEvidence = Readonly<{ requiresRedirect?: boolean; de
  * Image has no pre-request redirect hook. Known uncheckable redirects fail closed.
  */
 export function admittedImageUrl(value: unknown, policy: MetadataImageHostPolicy, evidence: ImageDestinationEvidence = {}): string | null {
+  if (androidPublicRelease) return null;
   if (evidence.requiresRedirect && !evidence.destinations?.length) return null;
   if (evidence.destinations?.some(url => !metadataImageUrl(url, policy))) return null;
   return metadataImageUrl(value, policy);

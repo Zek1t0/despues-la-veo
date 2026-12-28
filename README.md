@@ -1,175 +1,58 @@
 <p align="center">
-  <img width="1024" height="1024" alt="image" src="https://github.com/user-attachments/assets/525778cb-21b6-4f59-a0e9-5b7df453c3c3" />
+  <img src="assets/branding/icon.png" width="160" alt="Icono de DespuésLaVeo" />
 </p>
 
-# Después-La-Veo
+# DespuésLaVeo
 
-Después-La-Veo es una app hecha con Expo + React Native + Expo Router para descubrir, guardar y organizar películas y series.
+Biblioteca personal para películas, series, anime y manga. Guardá obras, organizalas en colecciones, anotá recomendaciones y registrá estados, posiciones y marcas de episodios o capítulos. Calendario, Historial y Estadísticas usan los datos disponibles en tu biblioteca.
 
-La idea nace de un problema simple pero real: Alguien te recomienda algo interesante para ver o vos mismo lo encontraste, querés guardarlo rápido y no perderlo entre capturas, links, mensajes o pestañas abiertas.
-
-La app permite buscar contenido en TMDB, ver detalles enriquecidos y guardarlo localmente en una biblioteca propia con tags, notas y estado de seguimiento.
-
----
-
-## Qué hace
-
-- Buscar películas y series desde TMDB
-- Ver detalle completo con:
-  - poster
-  - rating
-  - géneros
-  - overview
-  - director y reparto
-  - proveedores / dónde ver
-- Guardar títulos en una biblioteca local
-- Mantener datos útiles en local para evitar requests innecesarios
-- Clasificar con tags automáticos y manuales
-- Exportar / importar la biblioteca en JSON versionado
-- Usar la app también en web
-
----
-
-## Stack
-
-- **Expo**
-- **React Native**
-- **Expo Router**
-- **TypeScript**
-- **SQLite** (`expo-sqlite`)
-- **TMDB API**
-- **Ionicons**
-- **react-native-safe-area-context**
-
----
 ## Por qué hice este proyecto
 
-Hice este proyecto por dos razones principales:
+Una amiga suele recomendarme películas y series, pero muchas veces termino olvidándolas. Hice DespuésLaVeo para guardar esas recomendaciones rápido y encontrarlas después sin buscar entre chats, capturas y pestañas. También quería practicar cómo construir una app útil, desde el diseño para celular hasta la persistencia y la recuperación de datos.
 
-### 1. Resolver un problema real
+## Qué podés hacer
 
-Este proyecto nació de algo muy cotidiano: una amiga suele recomendarme películas y series, pero por mi mala memoria muchas veces las termino olvidando. En vez de depender de chats, capturas o links perdidos, decidí construir una app para guardarlas rápido, tenerlas organizadas y poder volver a encontrarlas fácilmente.
+- Agregar títulos manualmente y organizarlos con estados, etiquetas, notas, valoraciones y colecciones.
+- Guardar recomendaciones y vincularlas con obras de tu Biblioteca.
+- Llevar una posición manual y marcar episodios o capítulos de forma individual.
+- Consultar los estrenos conocidos, el historial y las estadísticas de tu biblioteca.
+- Exportar una copia e importarla en otra instalación compatible.
 
-### 2. Aprender construyendo un producto útil
+## Stack y arquitectura
 
-También quise usar este proyecto para practicar decisiones de arquitectura y desarrollo más cercanas a una app real:
+La app usa Expo SDK 54, React Native, TypeScript, Expo Router y SQLite mediante `expo-sqlite`. La interfaz usa Ionicons y adapta sus pantallas a las áreas seguras del dispositivo.
 
-- navegación file-based con Expo Router
-- persistencia local con SQLite
-- diseño mobile-first
-- separación entre UI, providers y almacenamiento
-- exportación/importación de datos
-- optimización UX usando snapshots locales para no depender de requests constantes
+- `app/` contiene pantallas y rutas de Expo Router. La navegación principal reúne Biblioteca, Buscar y Actividad.
+- `src/core/` y `src/application/` contienen el dominio y los servicios.
+- `src/storage/` reúne los repositorios SQLite, las migraciones y la importación y exportación.
+- `src/providers/` separa las integraciones externas de la biblioteca local. Las ediciones de desarrollo habilitadas pueden consultar fichas de TMDB con géneros, reparto y disponibilidad. Los títulos guardados conservan referencias y snapshots para su lectura local.
 
----
+## Android
 
-## Decisiones técnicas
+La primera distribución pública está prevista mediante [GitHub Releases](https://github.com/Zek1t0/despues-la-veo/releases). Descargá el APK firmado de la versión publicada y compará su SHA-256 con el publicado junto al APK antes de abrirlo en Android. Usá una copia de confianza del repositorio. Hacé un backup antes de actualizar y consultá la [guía de recuperación](docs/recovery.md) si ya tenés una instalación con otra firma.
 
-### Expo + React Native
-Elegí Expo para desarrollar una app multiplataforma con una sola base de código y poder probar también una versión web.
+La edición pública funciona con entradas locales y copias compatibles. Las consultas y el arte remoto de TMDB, JustWatch, MangaUpdates, Kitsu y MangaDex quedan deshabilitados en el perfil público mientras se resuelven las condiciones aplicables. Cuando una edición de desarrollo admite TMDB, configurá la credencial desde Ajustes. El token se mantiene fuera del código, las variables públicas y las copias.
 
-### Expo Router
-Usé Expo Router para ordenar la navegación por archivos y mantener una estructura clara de pantallas, tabs y rutas dinámicas.
+## Biblioteca y copias
 
-### SQLite local-first
-La biblioteca del usuario se guarda en SQLite para que la app sea útil incluso sin backend propio. También me permitió trabajar un enfoque más cercano a una app local-first.
+Ajustes exporta Backup V14 e importa V1–V14. La biblioteca usa SQLite V11. Importar combina datos con la biblioteca local y permite revisar incidencias. Guardá las copias fuera de la app. Pueden contener notas, fechas y otra información privada. El perfil público omite los campos de arte del proveedor al exportar. La posición manual indica dónde quedaste y las marcas son decisiones explícitas por unidad.
 
-### Snapshot local de títulos
-Cuando un usuario guarda un título, además de guardar la referencia externa, se persiste un snapshot liviano con campos útiles como overview, voteAverage y genres. Esto mejora la pantalla Biblioteca porque evita hacer requests extra solo para renderizar cards.
+Para recuperar tu biblioteca o llevarla a otro dispositivo, usá una exportación voluntaria V14. El perfil público desactiva Android Auto Backup y excluye los datos de la app de sus reglas de transferencia.
 
-### Tags automáticos desde géneros
-Al guardar contenido desde TMDB, los géneros también se transforman en tags automáticos. Eso mejora el filtrado desde el primer guardado y reduce fricción en la organización.
+- [Privacidad](docs/privacy.md)
+- [Créditos y licencias](docs/licenses.md)
+- [Soporte](docs/support.md)
+- [Copias y recuperación](docs/recovery.md)
 
-### Export / Import versionado
-La app soporta exportar e importar la biblioteca en JSON versionado para facilitar backups y futuras migraciones de datos.
+## Desarrollo
 
-La persistencia vigente es **SQLite v9** y la exportación es **backup JSON v10**, con importación histórica v1–v9 y actual v10. Incluye títulos, identidades, datos personales, metadata, pins, preferencias portables, actividad, Colecciones, Inbox y progreso personal. No incluye credenciales ni imágenes binarias.
+Usá Node y npm compatibles con Expo SDK 54 e instalá desde el lockfile.
 
-La importación hace merge: no borra datos locales ausentes y resuelve identidades antes de restaurar relaciones. Los campos personales históricos conservan sus reglas de frescura; el progreso tiene una política independiente: ante cualquier diferencia conserva local y ofrece aplicar el candidato del backup mediante confirmación explícita y comprobación de versión. La ausencia de progreso en backups históricos nunca lo borra. Un restablecimiento fechado sí representa una decisión personal explícita.
-
-«Mi progreso» registra una última posición manual offline: episodio continuo, temporada/episodio, capítulo decimal o especial textual. No cambia estado, rating, notas, etiquetas ni el reloj histórico del título. Episodios admiten 0–999999, temporadas 0–9999 y capítulos hasta 999999.999999, con seis decimales almacenados como texto canónico; el editor acepta coma o punto. Especiales admiten hasta 120 puntos de código Unicode, sin saltos ni controles. Sumar episodio incrementa uno dentro de la misma temporada; capítulos y especiales requieren edición manual.
-
-La última posición no acredita unidades anteriores vistas/leídas, cobertura ni fechas de consumo. Los proveedores actuales no acreditan una escala de numeración compatible, por lo que no se muestran barras. Seguimiento granular, rewatch/relectura e historial durable quedan para otro change.
-
-Los conflictos de progreso se revisan en Ajustes con fecha/hora local, conservación local por defecto y rechazo de decisiones obsoletas. El informe es temporal: al salir o cerrarlo se pierde; puede exportarse completo como JSON. No hay tombstones generales de borrado: restaurar un backup antiguo puede recuperar títulos, colecciones o relaciones eliminadas. El reset de progreso no es un registro general de eliminación.
-
-No se promete downgrade: una aplicación anterior puede rechazar SQLite v9 o backup v10. Conservar copias antes de migrar; para volver a una versión previa, usar una copia compatible en un entorno separado sin borrar tablas ni convertir silenciosamente el backup. La aceptación Android, accesibilidad y revisión externa pendiente se detalla en [el informe final S4](docs/testing/personal-episodic-progress/s4-validation.md).
-
-La guía reproducible y los backups totalmente sintéticos están en [`docs/testing/library-backup-integrity/`](docs/testing/library-backup-integrity/manual-verification.md).
-
----
-
-## Estructura del proyecto
-
-```txt
-app/
-  (tabs)/
-    _layout.tsx
-    buscar.tsx
-    biblioteca.tsx
-    etiquetas.tsx
-    ajustes.tsx
-  tmdb/[type]/[id].tsx
-  title/[id].tsx
-
-src/
-  core/
-    savedTitle.ts
-  providers/tmdb/
-    tmdbApi.ts
-    tmdbClient.ts
-    tmdbTypes.ts
-  storage/
-    db.ts
-    savedTitlesRepo.ts
-  theme/
-    colors.ts
+```powershell
+npm ci
+npm run android
 ```
 
----
+Consultá [la preparación del APK Android](docs/android-release.md) para el perfil de distribución y la firma. El [inventario de proveedores](docs/provider-release-scope.md) documenta el alcance, las restricciones y la evidencia pendiente.
 
-## Variables de entorno
-
-Crear un archivo .env.local en la raíz:
-
-```env
-EXPO_PUBLIC_TMDB_TOKEN=tu_token
-```
-
---- 
-
-## Cómo correr el proyecto
-
-```Bash
-npm install
-npx expo start
-```
-
-Para web:
-```Bash
-npx expo start --web
-```
-
----
-
-## Demo
-
-En progreso.
-
----
-
-## Lo que aprendí
-
-Este proyecto me ayudó a practicar:
-
-- navegación en Expo Router
-- manejo de rutas dinámicas
-- persistencia local con SQLite
-- diseño de tipos y repositorios
-- separación básica de responsabilidades
-- pensar UX más allá de “que funcione”
-
-Autor
-
-Duarte Ezequiel (Zekito)
-GitHub: https://github.com/Zek1t0
+Autor: [Duarte Ezequiel (Zekito)](https://github.com/Zek1t0).

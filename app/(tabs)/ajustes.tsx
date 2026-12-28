@@ -35,6 +35,7 @@ import { useAppTheme } from "../../src/theme/AppThemeProvider";
 import type { DeferredAppearanceHandle } from "../../src/theme/appearanceCoordinator";
 
 import { useTmdbCredential } from "../../src/providers/tmdb/credential/TmdbCredentialProvider";
+import { androidPublicRelease } from "../../src/core/androidPublicRelease";
 
 import {
 
@@ -896,7 +897,7 @@ export default function SettingsScreen() {
 
 
 
-      <View
+      {!androidPublicRelease && <View
 
         accessibilityLabel="Configuración de TMDB"
 
@@ -940,7 +941,7 @@ export default function SettingsScreen() {
 
         )}
 
-      </View>
+      </View>}
 
 
 
